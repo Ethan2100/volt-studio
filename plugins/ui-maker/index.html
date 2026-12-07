@@ -7,6 +7,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
 button:hover{border-color:var(--accent2)}
+button:disabled{opacity:.35;cursor:default}
+button:disabled:hover{border-color:var(--line)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#1b1600;font-weight:600}
 button.primary:hover{background:#ffdc66}
 button.danger{background:#3a1d24;border-color:var(--danger);color:#ffb3bf}
@@ -20,7 +22,17 @@ header b span{color:var(--accent)}
 .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
 .toolbar label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:11.5px;white-space:nowrap}
 .toolbar select{width:auto}
+.toolbar input[type=checkbox]{width:auto}
 .spacer{flex:1}
+.screens{display:flex;align-items:center;gap:5px;padding:6px 12px;background:#121722;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
+.screenTab{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;white-space:nowrap;font-size:12px;color:var(--muted)}
+.screenTab:hover{border-color:var(--accent2)}
+.screenTab.on{background:#2a2414;border-color:var(--accent);color:var(--accent)}
+.screenTab .dot{opacity:.7;font-size:10px}
+.screenTab input{width:100px;padding:2px 5px;font-size:12px}
+.screenTab .x{opacity:.45;padding:0 2px;border-radius:3px}
+.screenTab .x:hover{opacity:1;color:var(--danger)}
+#btnAddScreen{font-size:12px;padding:4px 9px;flex:none}
 .body{flex:1;display:flex;min-height:0}
 .stageWrap{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;background:#05070c;background-image:radial-gradient(#1b2436 1px,transparent 1px);background-size:18px 18px;position:relative}
 #stageHolder{flex:none}
@@ -31,8 +43,16 @@ header b span{color:var(--accent)}
 .el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .el .ph{color:var(--muted);font-size:11px;pointer-events:none}
 #marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
-aside{width:280px;background:var(--panel);border-left:1px solid var(--line);overflow:auto;flex:none}
+aside{width:290px;background:var(--panel);border-left:1px solid var(--line);overflow:auto;flex:none;display:flex;flex-direction:column}
 aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--panel2);border-bottom:1px solid var(--line)}
+.layers{flex:none;max-height:34%;overflow:auto;border-bottom:1px solid var(--line)}
+.layerRow{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;border-bottom:1px solid #1b2130}
+.layerRow:hover{background:#1b2232}
+.layerRow.sel{background:#232c1b;color:var(--accent)}
+.licon{width:14px;text-align:center;color:var(--muted);flex:none}
+.lname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.ltiny{padding:1px 5px;font-size:10px;border-radius:4px;flex:none}
+.detail{flex:1;overflow:auto}
 .field{padding:7px 12px}
 .field label{display:block;color:var(--muted);font-size:11px;margin-bottom:3px}
 .row{display:flex;gap:6px}
@@ -44,6 +64,7 @@ aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-tran
 .swatch{display:flex;align-items:center;gap:6px}
 .swatch input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;flex:none;cursor:pointer}
 .scriptbox{background:#0c0f17;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--muted);word-break:break-all;margin-bottom:6px}
+.scriptbox code{color:var(--accent2)}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#202938;border:1px solid var(--accent2);padding:7px 14px;border-radius:8px;display:none;z-index:9;max-width:90%}
 #toast.err{background:#3a1d24;border-color:var(--danger)}
 </style></head><body>
@@ -55,13 +76,18 @@ aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-tran
       <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
       <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
       <span class="sep"></span>
-      <label>Screen <select id="preset"></select></label>
+      <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
+      <span class="sep"></span>
+      <label>Size <select id="preset"></select></label>
+      <label title="Whether this screen is shown the moment the game starts - turn off for menus, pause overlays or popups opened later by a button or script"><input type="checkbox" id="chkVisibleStart"> Visible at start</label>
       <button id="btnWide" title="More room to work with">⬌ Wide panel</button>
       <span class="spacer"></span>
       <button id="btnCopy" title="Copy the generated Volt code to your clipboard">Copy code</button>
       <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
     </div>
   </header>
+  <div class="screens" id="screenTabs"></div>
   <div class="body">
     <div class="stageWrap"><div id="stageHolder"><div id="stage"></div></div></div>
     <aside id="props"></aside>
@@ -73,6 +99,7 @@ aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-tran
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const jstr = (s) => JSON.stringify(String(s == null ? '' : s));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const round1 = (n) => Math.round(n * 10) / 10;
 const PRESETS = [
@@ -84,10 +111,65 @@ const PRESETS = [
 
 let nextId = 1;
 const uid = () => nextId++;
-const ui = { canvasW: 1280, canvasH: 720, elements: [] };
+
+// ---------------------------------------------------------------------
+//  Document model: one or more *screens* (a main HUD, a pause menu, an
+//  inventory overlay, ...), each with its own canvas size and its own
+//  list of positioned pieces. `ui` always points at the currently-edited
+//  screen object, reassigned whenever the active screen changes, so the
+//  rest of the file can keep reading/writing `ui.elements` etc. exactly
+//  as a single-screen version would.
+// ---------------------------------------------------------------------
+const doc = { screens: [], activeScreenId: null };
+let ui = null;
+function setActiveScreen(id) { doc.activeScreenId = id; ui = doc.screens.find((s) => s.id === id) || doc.screens[0]; }
+function newScreen(name, visibleAtStart) {
+  return { id: uid(), name, canvasW: 1280, canvasH: 720, visibleAtStart: !!visibleAtStart, elements: [] };
+}
+doc.screens = [newScreen('Screen 1', true)];
+setActiveScreen(doc.screens[0].id);
+
 let sel = new Set();
 let hostReady = false, hydrating = false, projectOpen = false;
 let drag = null;
+
+// ---------------------------------------------------------------------
+//  Undo/redo: a plain stack of whole-document JSON snapshots. commit()
+//  is called after every *discrete* change (an add, a delete, a drag
+//  finishing, a field losing focus, a reorder, a screen being added,
+//  renamed or removed) - never on every keystroke or pointer-move, so
+//  one undo always reverses one meaningful action.
+// ---------------------------------------------------------------------
+let history = { stack: [], index: -1 };
+let restoring = false;
+function snapshotDoc() { return JSON.stringify({ screens: doc.screens, activeScreenId: doc.activeScreenId }); }
+function commit() {
+  if (restoring || hydrating) return;
+  const snap = snapshotDoc();
+  if (history.index >= 0 && history.stack[history.index] === snap) return;
+  history.stack = history.stack.slice(0, history.index + 1);
+  history.stack.push(snap);
+  history.index = history.stack.length - 1;
+  if (history.stack.length > 120) { history.stack.shift(); history.index--; }
+  updateUndoButtons();
+}
+function applySnapshot(snap) {
+  restoring = true;
+  const parsed = JSON.parse(snap);
+  doc.screens = parsed.screens;
+  const wantId = parsed.activeScreenId;
+  setActiveScreen(doc.screens.some((s) => s.id === wantId) ? wantId : doc.screens[0].id);
+  sel = new Set();
+  restoring = false;
+  renderScreenTabs(); renderAll(); persist();
+}
+function undo() { if (history.index > 0) { history.index--; applySnapshot(history.stack[history.index]); updateUndoButtons(); } }
+function redo() { if (history.index < history.stack.length - 1) { history.index++; applySnapshot(history.stack[history.index]); updateUndoButtons(); } }
+function updateUndoButtons() {
+  const u = $('#btnUndo'), r = $('#btnRedo');
+  if (u) u.disabled = history.index <= 0;
+  if (r) r.disabled = history.index >= history.stack.length - 1;
+}
 
 // ---------------------------------------------------------------------
 //  Host bridge (see docs/PLUGINS.md) - identical protocol World Studio
@@ -121,7 +203,10 @@ function persist() {
     const req = host.req++;
     host.waiting.set(req, (m) => {
       const data = (m && m.data && m.data.schema === 'volt-game-project') ? m.data : { schema: 'volt-game-project', version: 1 };
-      data.uiMaker = { canvasW: ui.canvasW, canvasH: ui.canvasH, elements: ui.elements.map(stripRuntime) };
+      data.uiMaker = {
+        activeScreenId: doc.activeScreenId,
+        screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, elements: s.elements.map(stripRuntime) })),
+      };
       const req2 = host.req++;
       host.waiting.set(req2, () => {});
       toHost('saveGameData', { req: req2, data });
@@ -145,15 +230,83 @@ function hydrate(m) {
   projectOpen = !(m && m.error);
   const data = m && m.data;
   const saved = data && data.uiMaker;
-  if (saved && Array.isArray(saved.elements)) {
-    ui.canvasW = saved.canvasW || 1280; ui.canvasH = saved.canvasH || 720;
-    ui.elements = saved.elements;
-    nextId = Math.max(1, ...ui.elements.map((e) => e.id + 1), 1);
+  if (saved && Array.isArray(saved.screens) && saved.screens.length) {
+    doc.screens = saved.screens.map((s) => ({
+      id: s.id, name: s.name || 'Screen', canvasW: s.canvasW || 1280, canvasH: s.canvasH || 720,
+      visibleAtStart: s.visibleAtStart !== false, elements: Array.isArray(s.elements) ? s.elements : [],
+    }));
+    setActiveScreen(doc.screens.some((s) => s.id === saved.activeScreenId) ? saved.activeScreenId : doc.screens[0].id);
+  } else if (saved && Array.isArray(saved.elements)) {
+    // Pre-screens save format (v1.9.8 and earlier): a single implicit screen.
+    doc.screens = [{ id: uid(), name: 'Screen 1', canvasW: saved.canvasW || 1280, canvasH: saved.canvasH || 720, visibleAtStart: true, elements: saved.elements }];
+    setActiveScreen(doc.screens[0].id);
   }
+  // Recompute the id counter across every screen and every element, so
+  // newly-added pieces never collide with anything just loaded.
+  let maxId = 0;
+  for (const s of doc.screens) { maxId = Math.max(maxId, s.id); for (const el of s.elements) maxId = Math.max(maxId, el.id); }
+  nextId = Math.max(nextId, maxId + 1);
+  sel = new Set();
   hydrating = false;
-  fillPresetSelect(); renderAll();
+  history = { stack: [], index: -1 }; commit(); // the loaded project is the new undo baseline
+  fillPresetSelect(); renderScreenTabs(); renderAll();
 }
 toHost('hello');
+
+// ---------------------------------------------------------------------
+//  Screens: tabs above the stage. Renaming is done inline (an <input>
+//  swapped in on double-click) rather than a native prompt() dialog,
+//  which this sandboxed panel isn't allowed to show.
+// ---------------------------------------------------------------------
+function renderScreenTabs() {
+  const bar = $('#screenTabs');
+  bar.innerHTML = doc.screens.map((s) => `<div class="screenTab${s.id === doc.activeScreenId ? ' on' : ''}" data-id="${s.id}" title="${s.visibleAtStart ? 'Visible when the game starts' : 'Hidden until shown by a button or script'}"><span class="dot">${s.visibleAtStart ? '●' : '○'}</span><span class="sname">${esc(s.name)}</span>${doc.screens.length > 1 ? `<span class="x" data-del="${s.id}" title="Delete this screen">×</span>` : ''}</div>`).join('')
+    + '<button type="button" id="btnAddScreen" title="Add another screen - for a pause menu, inventory, or any HUD state opened later">+ Screen</button>';
+  bar.querySelectorAll('.screenTab').forEach((row) => {
+    row.addEventListener('click', (e) => { if (e.target.closest('[data-del]')) return; switchScreen(Number(row.dataset.id)); });
+    row.querySelector('.sname').addEventListener('dblclick', (e) => { e.stopPropagation(); startRenameScreen(row, Number(row.dataset.id)); });
+  });
+  bar.querySelectorAll('[data-del]').forEach((x) => x.addEventListener('click', (e) => { e.stopPropagation(); deleteScreen(Number(x.dataset.del)); }));
+  const addBtn = $('#btnAddScreen'); if (addBtn) addBtn.addEventListener('click', addScreen);
+  syncVisibleCheckbox();
+}
+function startRenameScreen(row, id) {
+  const s = doc.screens.find((x) => x.id === id); if (!s) return;
+  const span = row.querySelector('.sname');
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = s.name;
+  span.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    if (save) { const v = inp.value.trim(); if (v) { s.name = v; commit(); } }
+    renderScreenTabs();
+  };
+  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+}
+function switchScreen(id) {
+  if (id === doc.activeScreenId) return;
+  setActiveScreen(id); sel = new Set(); renderScreenTabs(); renderAll();
+}
+function addScreen() {
+  const s = newScreen('Screen ' + (doc.screens.length + 1), false);
+  s.canvasW = ui.canvasW; s.canvasH = ui.canvasH;
+  doc.screens.push(s); setActiveScreen(s.id); sel = new Set();
+  commit(); renderScreenTabs(); renderAll(); persist();
+}
+function deleteScreen(id) {
+  if (doc.screens.length <= 1) return;
+  const idx = doc.screens.findIndex((s) => s.id === id); if (idx < 0) return;
+  doc.screens.splice(idx, 1);
+  if (doc.activeScreenId === id) setActiveScreen(doc.screens[Math.max(0, idx - 1)].id);
+  sel = new Set();
+  commit(); renderScreenTabs(); renderAll(); persist();
+}
+function syncVisibleCheckbox() { const c = $('#chkVisibleStart'); if (c) c.checked = !!ui.visibleAtStart; }
+$('#chkVisibleStart').addEventListener('change', () => { ui.visibleAtStart = $('#chkVisibleStart').checked; commit(); renderScreenTabs(); persist(); });
 
 // ---------------------------------------------------------------------
 //  Adding pieces
@@ -162,12 +315,12 @@ function cascade() { return (ui.elements.length * 4) % 30; }
 function addBox() {
   const off = cascade();
   ui.elements.push({ id: uid(), kind: 'box', x: 20 + off, y: 20 + off, w: 28, h: 14, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Label text' });
-  sel = new Set([ui.elements[ui.elements.length - 1].id]); renderAll(); persist();
+  sel = new Set([ui.elements[ui.elements.length - 1].id]); renderAll(); commit(); persist();
 }
 function addButton() {
   const off = cascade();
-  const el = { id: uid(), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Button', file: '', fn: '', scriptPending: false };
-  ui.elements.push(el); sel = new Set([el.id]); renderAll(); persist();
+  const el = { id: uid(), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Button', action: 'script', file: '', fn: '', targetScreen: null, scriptPending: false };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
   createButtonScript(el);
 }
 function createButtonScript(el) {
@@ -180,7 +333,7 @@ function createButtonScript(el) {
   host.waiting.set(key, (res) => {
     clearTimeout(timer); el.scriptPending = false;
     if (!res || !res.file) { toast((res && res.message) || 'Could not create a script for this button.', true); renderProps(); return; }
-    el.file = res.file; el.fn = res.fn || ''; renderProps(); persist();
+    el.file = res.file; el.fn = res.fn || ''; renderProps(); commit(); persist();
     toast(`"${el.text}" now runs ${res.fn}() in ${res.file}`);
   });
   toHost('openScript', { objectId: el.id, name: el.text || 'Button' });
@@ -194,7 +347,7 @@ function pickImageAndAdd() {
     reader.onload = () => {
       const off = cascade();
       const el = { id: uid(), kind: 'image', x: 20 + off, y: 20 + off, w: 24, h: 24, unit: 'pct', bg: '', color: '#1b1600', padding: 0, radius: 6, fontSize: 16, text: '', src: '', name: file.name, localPreview: URL.createObjectURL(file) };
-      ui.elements.push(el); sel = new Set([el.id]); renderAll();
+      ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit();
       saveImageAsset(el, reader.result, file.name);
     };
     reader.readAsArrayBuffer(file);
@@ -215,10 +368,23 @@ function replaceImage(el) {
 function saveImageAsset(el, arrayBuffer, name) {
   const req = host.req++;
   host.waiting.set(req, (res) => {
-    if (res && res.ok && res.file) { el.src = res.file; renderProps(); persist(); toast(`Saved "${res.file}" into this project's Assets`); }
+    if (res && res.ok && res.file) { el.src = res.file; renderProps(); commit(); persist(); toast(`Saved "${res.file}" into this project's Assets`); }
     else toast((res && res.error) || 'Previewing locally - open or save this game in a project folder to save the image for real.', true);
   });
   toHost('saveAsset', { req, name, base64: arrayBufferToBase64(arrayBuffer) });
+}
+
+// ---------------------------------------------------------------------
+//  Layer order: ui.elements is paint order (first = bottom, last = top).
+// ---------------------------------------------------------------------
+function moveLayer(id, dir) {
+  const arr = ui.elements; const idx = arr.findIndex((e) => e.id === id); if (idx < 0) return;
+  if (dir === 'up' && idx < arr.length - 1) { const [e] = arr.splice(idx, 1); arr.splice(idx + 1, 0, e); }
+  else if (dir === 'down' && idx > 0) { const [e] = arr.splice(idx, 1); arr.splice(idx - 1, 0, e); }
+  else if (dir === 'front' && idx < arr.length - 1) { const [e] = arr.splice(idx, 1); arr.push(e); }
+  else if (dir === 'back' && idx > 0) { const [e] = arr.splice(idx, 1); arr.unshift(e); }
+  else return;
+  renderAll(); commit(); persist();
 }
 
 // ---------------------------------------------------------------------
@@ -328,33 +494,55 @@ window.addEventListener('pointerup', () => {
     const x1 = Math.max(drag.startX, drag.x) / ui.canvasW * 100, y1 = Math.max(drag.startY, drag.y) / ui.canvasH * 100;
     if (Math.hypot(x1 - x0, y1 - y0) > 0.5) for (const el of ui.elements) if (el.x < x1 && el.x + el.w > x0 && el.y < y1 && el.y + el.h > y0) sel.add(el.id);
   }
-  if (drag.type === 'move' || drag.type === 'resize') persist();
+  if (drag.type === 'move' || drag.type === 'resize') { commit(); persist(); }
   drag = null;
   renderAll();
 });
 window.addEventListener('keydown', (e) => {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName)) {
-    e.preventDefault(); deleteSelected();
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName);
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size && !inField) { e.preventDefault(); deleteSelected(); return; }
+  if (!inField && (e.ctrlKey || e.metaKey)) {
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+    if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
   }
 });
-function deleteSelected() { ui.elements = ui.elements.filter((e) => !sel.has(e.id)); sel = new Set(); renderAll(); persist(); }
+function deleteSelected() { ui.elements = ui.elements.filter((e) => !sel.has(e.id)); sel = new Set(); renderAll(); commit(); persist(); }
 window.addEventListener('resize', () => renderStage());
 
 // ---------------------------------------------------------------------
-//  Property panel
+//  Side panel: a persistent layers list for the active screen, then the
+//  detail form for whatever's selected.
 // ---------------------------------------------------------------------
+function layerLabel(el) { return el.kind === 'image' ? (el.name || 'Image') : (el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1))); }
+function layerIcon(el) { return el.kind === 'button' ? '▣' : el.kind === 'image' ? '▧' : '▭'; }
+function renderLayers() {
+  const box = $('#layersBox'); if (!box) return;
+  const rows = [...ui.elements].reverse().map((el) => `<div class="layerRow${sel.has(el.id) ? ' sel' : ''}" data-id="${el.id}"><span class="licon">${layerIcon(el)}</span><span class="lname">${esc(layerLabel(el))}</span><button type="button" class="ltiny" data-dir="up" title="Move forward one">↑</button><button type="button" class="ltiny" data-dir="down" title="Move back one">↓</button></div>`).join('');
+  box.innerHTML = rows || '<div class="hint">No pieces on this screen yet.</div>';
+  box.querySelectorAll('.layerRow').forEach((row) => {
+    const id = Number(row.dataset.id);
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dir]')) return;
+      if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); } else sel = new Set([id]);
+      renderAll();
+    });
+    row.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); moveLayer(id, b.dataset.dir); }));
+  });
+}
 function unitRow(label, el, axis, dim) {
   const pct = el[axis]; const px = Math.round(pct / 100 * dim);
   const val = el.unit === 'px' ? px : round1(pct);
   return `<div class="field"><label>${label}</label><div class="row"><input type="number" step="any" data-pos="${axis}" value="${val}"><div class="unit"><button type="button" data-unit="pct" class="${el.unit !== 'px' ? 'on' : ''}">%</button><button type="button" data-unit="px" class="${el.unit === 'px' ? 'on' : ''}">px</button></div></div></div>`;
 }
 function renderProps() {
-  const box = $('#props'); const ids = [...sel];
-  if (!ids.length) { box.innerHTML = '<div class="hint">Click "Box", "Button" or "Image" above to add a piece, then click it on the stage to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize. Delete/Backspace removes what\'s selected.</div>'; return; }
+  const box = $('#detailBox'); const ids = [...sel];
+  if (!ids.length) { box.innerHTML = '<div class="hint">Click "Box", "Button" or "Image" above to add a piece, then click it on the stage (or in the Layers list) to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize. Delete/Backspace removes what\'s selected. Ctrl+Z / Ctrl+Y undo and redo.</div>'; return; }
   const els = ids.map((id) => ui.elements.find((e) => e.id === id)).filter(Boolean);
   const one = els.length === 1 ? els[0] : null;
-  let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind[0].toUpperCase() + one.kind.slice(1)}</h3>`;
+  let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind.charAt(0).toUpperCase() + one.kind.slice(1)}</h3>`;
   if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
+  if (one) h += `<div class="field"><label>Layer order</label><div class="row"><button type="button" data-lact="back" title="Send to back">⤓ Back</button><button type="button" data-lact="down" title="Move back one">↓</button><button type="button" data-lact="up" title="Move forward one">↑</button><button type="button" data-lact="front" title="Bring to front">⤒ Front</button></div></div>`;
   if (one && one.kind !== 'image') h += `<div class="field"><label>Text</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
   h += `<div class="field"><label>Background colour</label><div class="swatch"><input type="color" data-f="bgSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg || '') ? els[0].bg : '#000000'}"><input type="text" data-f="bg" value="${esc(els[0].bg || '')}" placeholder="transparent"></div></div>`;
   if (els.some((e) => e.kind !== 'image')) {
@@ -364,11 +552,30 @@ function renderProps() {
   h += `<div class="field"><label>Padding (px)</label><input type="number" min="0" max="200" data-f="padding" value="${els[0].padding || 0}"></div>`;
   h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
   if (one && one.kind === 'button') {
-    h += '<div class="field"><label>Script</label>';
-    if (one.scriptPending) h += '<div class="scriptbox">Creating the script file…</div>';
-    else if (one.fn) h += `<div class="scriptbox">Runs <b>${esc(one.fn)}()</b> in <b>${esc(one.file)}</b></div><button type="button" data-act="openScript">Open script</button>`;
-    else h += '<div class="scriptbox">No script yet - open or save this game in a project folder, then press below.</div><button type="button" data-act="createScript">Create script</button>';
-    h += '</div>';
+    const action = one.action || 'script';
+    h += `<div class="field"><label>On click</label><select data-f2="action">
+      <option value="script"${action === 'script' ? ' selected' : ''}>Run a script</option>
+      <option value="showScreen"${action === 'showScreen' ? ' selected' : ''}>Show another screen</option>
+      <option value="hideScreen"${action === 'hideScreen' ? ' selected' : ''}>Hide a screen</option>
+      <option value="toggleScreen"${action === 'toggleScreen' ? ' selected' : ''}>Toggle a screen</option>
+    </select></div>`;
+    if (action === 'script') {
+      h += '<div class="field"><label>Script</label>';
+      if (one.scriptPending) h += '<div class="scriptbox">Creating the script file…</div>';
+      else if (one.fn) h += `<div class="scriptbox">Runs <b>${esc(one.fn)}()</b> in <b>${esc(one.file)}</b></div><button type="button" data-act="openScript">Open script</button>`;
+      else h += '<div class="scriptbox">No script yet - open or save this game in a project folder, then press below.</div><button type="button" data-act="createScript">Create script</button>';
+      h += '</div>';
+    } else {
+      const others = doc.screens.filter((s) => s.id !== doc.activeScreenId);
+      if (!others.length) {
+        h += '<div class="field"><div class="scriptbox">Add another screen first (the "+ Screen" tab above) to pick one here.</div></div>';
+      } else {
+        const verb = action === 'showScreen' ? 'voltShowScreen' : action === 'hideScreen' ? 'voltHideScreen' : 'voltToggleScreen';
+        const current = others.find((s) => s.id === one.targetScreen) || others[0];
+        h += `<div class="field"><label>Target screen</label><select data-f2="targetScreen">${others.map((s) => `<option value="${s.id}"${current && current.id === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+          <div class="scriptbox" style="margin-top:6px">Also callable from any script: <code>${verb}(${esc(JSON.stringify(current ? current.name : ''))})</code></div></div>`;
+      }
+    }
   }
   if (one && one.kind === 'image') {
     const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
@@ -379,11 +586,10 @@ function renderProps() {
   wireProps(els, one);
 }
 function wireProps(els, one) {
-  const box = $('#props');
+  const box = $('#detailBox');
   box.querySelectorAll('[data-f]').forEach((inp) => {
     const f = inp.dataset.f;
-    const evt = inp.tagName === 'SELECT' || inp.type === 'color' ? 'input' : 'input';
-    inp.addEventListener(evt, () => {
+    const apply = () => {
       if (f === 'bgSwatch') { for (const e of els) e.bg = inp.value; const t = box.querySelector('[data-f="bg"]'); if (t) t.value = inp.value; }
       else if (f === 'bg') { for (const e of els) e.bg = inp.value; const sw = box.querySelector('[data-f="bgSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'colorSwatch') { for (const e of els) e.color = inp.value; const t = box.querySelector('[data-f="color"]'); if (t) t.value = inp.value; }
@@ -391,18 +597,41 @@ function wireProps(els, one) {
       else if (f === 'text') { if (one) one.text = inp.value; }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
-    });
+    };
+    inp.addEventListener('input', apply);
+    inp.addEventListener('change', () => { apply(); commit(); if (f === 'text') renderLayers(); });
   });
   if (one) {
     box.querySelectorAll('[data-pos]').forEach((inp) => {
-      inp.addEventListener('input', () => {
+      const applyPos = () => {
         const axis = inp.dataset.pos; const dim = (axis === 'x' || axis === 'w') ? ui.canvasW : ui.canvasH;
         const v = Number(inp.value) || 0;
         one[axis] = clamp(one.unit === 'px' ? (v / dim * 100) : v, 0, 100);
         renderStage(); persist();
+      };
+      inp.addEventListener('input', applyPos);
+      inp.addEventListener('change', () => { applyPos(); commit(); });
+    });
+    box.querySelectorAll('[data-unit]').forEach((b) => b.addEventListener('click', () => { one.unit = b.dataset.unit; renderProps(); commit(); }));
+    box.querySelectorAll('[data-lact]').forEach((b) => b.addEventListener('click', () => moveLayer(one.id, b.dataset.lact)));
+    box.querySelectorAll('[data-f2]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const f = inp.dataset.f2;
+        if (f === 'action') {
+          one.action = inp.value;
+          // Default to the first other screen right away, so a button
+          // wired to "Show/Hide/Toggle a screen" works immediately when
+          // there's only one other screen to pick - not just once the
+          // user happens to touch the (already-shown-selected) dropdown.
+          if (inp.value !== 'script') {
+            const others = doc.screens.filter((s) => s.id !== doc.activeScreenId);
+            if (!others.some((s) => s.id === one.targetScreen)) one.targetScreen = others.length ? others[0].id : null;
+          }
+        }
+        else if (f === 'targetScreen') one.targetScreen = Number(inp.value);
+        commit(); renderProps(); persist();
       });
     });
-    box.querySelectorAll('[data-unit]').forEach((b) => b.addEventListener('click', () => { one.unit = b.dataset.unit; renderProps(); }));
   }
   box.querySelectorAll('[data-act]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -413,7 +642,7 @@ function wireProps(els, one) {
     });
   });
 }
-function renderAll() { renderStage(); renderProps(); }
+function renderAll() { renderStage(); renderLayers(); renderProps(); syncVisibleCheckbox(); updateUndoButtons(); }
 function fillPresetSelect() {
   const s = $('#preset');
   s.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('') + '<option value="-1">Custom (keep current)</option>';
@@ -422,16 +651,26 @@ function fillPresetSelect() {
 }
 $('#preset').addEventListener('change', () => {
   const p = PRESETS[Number($('#preset').value)]; if (!p) return;
-  ui.canvasW = p.w; ui.canvasH = p.h; renderAll(); persist();
+  ui.canvasW = p.w; ui.canvasH = p.h; renderAll(); commit(); persist();
 });
+$('#btnUndo').onclick = undo;
+$('#btnRedo').onclick = redo;
 let wide = false;
 $('#btnWide').onclick = () => { wide = !wide; toHost('wide', { on: wide }); $('#btnWide').classList.toggle('on', wide); setTimeout(renderStage, 260); };
 
 // ---------------------------------------------------------------------
-//  Code generation: turns the layout into real Volt source. A button's
-//  click calls the script function openScript already created for it;
-//  an image is embedded the same self-contained way Volt embeds any other
-//  picture (model3d, sprites) so the finished page needs no extra files.
+//  Code generation: turns every screen into real Volt source, all at
+//  once, so that a button on one screen can show/hide/toggle another
+//  screen that's part of the same insert. Each screen becomes a plain
+//  wrapper <div> (shown or hidden up-front per its "Visible at start"
+//  setting); a button's click either calls the script function already
+//  wired up for it, or calls one of three small global helper functions
+//  - voltShowScreen / voltHideScreen / voltToggleScreen - that any other
+//  script in the game can also call directly by the screen's name, so a
+//  hand-written script can open a HUD screen too, not just a UI Maker
+//  button. An image is embedded the same self-contained way Volt embeds
+//  any other picture (model3d, sprites) so the finished page needs no
+//  extra files.
 // ---------------------------------------------------------------------
 function cssVal(s, fallback) { const v = String(s || '').replace(/["'<>]/g, '').trim(); return v || fallback; }
 function imgVar(el) { return 'ui_img_' + el.id; }
@@ -441,19 +680,46 @@ function styleFor(el) {
   return s + `background:${cssVal(el.bg, 'transparent')};color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;border-radius:${Math.max(0, Number(el.radius) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;`;
 }
 function genCode() {
-  if (!ui.elements.length) return '';
+  const anyElements = doc.screens.some((s) => s.elements.length);
+  if (!anyElements) return '';
+  const multi = doc.screens.length > 1;
   const lines = ['// --- UI Maker: generated HTML UI - edit freely from here down ---'];
-  const skipped = ui.elements.filter((e) => e.kind === 'image' && !e.src).map((e) => e.name || 'an image');
+  const seenImg = new Set();
+  for (const s of doc.screens) for (const el of s.elements) {
+    if (el.kind === 'image' && el.src && !seenImg.has(el.id)) { seenImg.add(el.id); lines.push(`image ${imgVar(el)} = "${el.src}"`); }
+  }
+  const skipped = [];
+  for (const s of doc.screens) for (const el of s.elements) if (el.kind === 'image' && !el.src) skipped.push(el.name || 'an image');
   if (skipped.length) lines.push(`// Not included yet (not saved to this project's Assets): ${skipped.join(', ')} - open or save this game in a project folder, replace the image once to save it, then generate again.`);
-  for (const el of ui.elements) if (el.kind === 'image' && el.src) lines.push(`image ${imgVar(el)} = "${el.src}"`);
   lines.push('');
-  for (const el of ui.elements) {
-    const style = styleFor(el);
-    if (el.kind === 'box') lines.push(`html "<div style='${style}'>${esc(el.text)}</div>"`);
-    else if (el.kind === 'image' && el.src) lines.push(`# ${imgVar(el)}.style.cssText = "${style}"; document.body.appendChild(${imgVar(el)});`);
-    else if (el.kind === 'button') {
-      const call = el.fn ? `if (!__stopped) ${el.fn}().catch(__error);` : '/* this button has no script yet - open it in the UI Maker panel and press "Create script" */';
-      lines.push(`# (() => { const b = document.createElement('button'); b.textContent = ${JSON.stringify(String(el.text || 'Button'))}; b.style.cssText = "${style}border:0;cursor:pointer;"; b.onclick = () => { ${call} }; document.body.appendChild(b); })();`);
+  if (multi) {
+    lines.push('# window.__voltUiNameToId = window.__voltUiNameToId || {};');
+    lines.push("# function __voltUiScreenEl(n) { var id = window.__voltUiNameToId[n]; return id != null ? document.getElementById('ui_screen_' + id) : null; }");
+    lines.push("# function voltShowScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = ''; }");
+    lines.push("# function voltHideScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = 'none'; }");
+    lines.push("# function voltToggleScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = (e.style.display === 'none' ? '' : 'none'); }");
+  }
+  for (const s of doc.screens) {
+    const target = multi ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : 'document.body';
+    if (multi) {
+      lines.push(`# window.__voltUiNameToId[${jstr(s.name)}] = ${s.id};`);
+      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = 'position:absolute;inset:0;display:${s.visibleAtStart ? 'block' : 'none'}'; document.body.appendChild(e); })();`);
+    }
+    for (const el of s.elements) {
+      const style = styleFor(el);
+      if (el.kind === 'box') lines.push(`# (() => { const e = document.createElement('div'); e.textContent = ${jstr(el.text)}; e.style.cssText = ${jstr(style)}; ${target}.appendChild(e); })();`);
+      else if (el.kind === 'image' && el.src) lines.push(`# ${imgVar(el)}.style.cssText = ${jstr(style)}; ${target}.appendChild(${imgVar(el)});`);
+      else if (el.kind === 'button') {
+        const action = el.action || 'script';
+        let call;
+        if (action === 'script') call = el.fn ? `if (!__stopped) ${el.fn}().catch(__error);` : '/* this button has no script yet - open it in the UI Maker panel and press "Create script" */';
+        else {
+          const dest = doc.screens.find((x) => x.id === el.targetScreen);
+          const fn = action === 'showScreen' ? 'voltShowScreen' : action === 'hideScreen' ? 'voltHideScreen' : 'voltToggleScreen';
+          call = dest ? `${fn}(${jstr(dest.name)});` : '/* pick a target screen for this button in the UI Maker panel */';
+        }
+        lines.push(`# (() => { const b = document.createElement('button'); b.textContent = ${jstr(el.text || 'Button')}; b.style.cssText = ${jstr(style + 'border:0;cursor:pointer;')}; b.onclick = () => { ${call} }; ${target}.appendChild(b); })();`);
+      }
     }
   }
   return lines.join('\n') + '\n';
@@ -471,7 +737,9 @@ $('#btnCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(code); toast('Code copied to clipboard'); }
   catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
 };
-fillPresetSelect(); renderAll();
+$('#props').innerHTML = '<div class="layers" id="layersBox"></div><div class="detail" id="detailBox"></div>';
+fillPresetSelect(); renderScreenTabs(); renderAll();
+commit(); // seed an initial undo baseline even before any project data arrives
 })();
 </script>
 </body></html>
