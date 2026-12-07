@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('volt', {
   projectAssets: (root) => ipcRenderer.invoke('project:listAssets', { root }),
   readProjectAsset: (root, file) => ipcRenderer.invoke('project:readAsset', { root, file }),
   importProjectAssets: (root) => ipcRenderer.invoke('project:importAssets', { root }),
+  importAssetBytes: (root, name, base64) => ipcRenderer.invoke('project:importAssetBytes', { root, name, base64 }),
   setDirty: (v) => ipcRenderer.send('app:dirty', v),
   examples: () => ipcRenderer.invoke('examples:list'),
   reference: () => ipcRenderer.invoke('docs:reference'),

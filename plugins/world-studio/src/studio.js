@@ -199,6 +199,15 @@ const fxKind = (o) => (VFX_PRESETS[o.effect] || VFX_PRESETS.sparks).kind;// Load
 // this session only. A world loaded back from a .volt file knows the
 // filename but has no mesh until the person re-attaches that file.
 const modelCache = new Map();   // filename -> { scene, box:{x,y,z}, center:{x,y,z} }
+// A reusable model library, like Roblox Studio's Toolbox: once a .glb has
+// been imported once (from anywhere - the Parts palette's Model tool, or
+// the Models panel's own Import button), it's listed here so it can be
+// dropped into the world again without re-browsing for the file. `file` is
+// the authoritative path genVolt() writes into model3d - a real
+// project-relative path ("Assets/x.glb") once saveModelAsset() has
+// persisted it, or just the bare browser filename before that (a loose,
+// unsaved .volt file, or no project open yet).
+const modelLibrary = [];   // [{ file, label, box, center, anims }]
 const charKey = (name) => 'pack:' + name + '.glb';
 const identish = (name) => String(name || '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'thing';
 const charAsked = new Set();   // characters already requested from the editor this session
@@ -1277,11 +1286,59 @@ function loadModelBytes(file, onLoaded, onFail) {
       const box = new THREE.Box3().setFromObject(g.scene);
       const fin1 = (v) => (Number.isFinite(v) && v > 0 ? v : 0.1), fin0 = (v) => (Number.isFinite(v) ? v : 0);
       const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-      modelCache.set(file.name, { scene: g.scene, anims: (g.animations || []).map((a) => a.name), box: { x: fin1(size.x), y: fin1(size.y), z: fin1(size.z) }, center: { x: fin0(center.x), y: fin0(center.y), z: fin0(center.z) } });
-      onLoaded(file.name);
+      const parsed = { scene: g.scene, anims: (g.animations || []).map((a) => a.name), box: { x: fin1(size.x), y: fin1(size.y), z: fin1(size.z) }, center: { x: fin0(center.x), y: fin0(center.y), z: fin0(center.z) } };
+      modelCache.set(file.name, parsed);
+      onLoaded(file.name, reader.result, parsed);
     }, () => onFail(new Error("Couldn't read \"" + file.name + "\" - use a .glb file with its textures packed inside.")));
   };
   reader.readAsArrayBuffer(file);
+}
+// Encodes an ArrayBuffer as base64 in chunks, so String.fromCharCode.apply
+// doesn't blow the call stack on a large .glb.
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(binary);
+}
+// Hands a freshly-picked model's bytes to the host so Volt can write it into
+// this project's real Assets/ folder - the only way a sandboxed panel can
+// persist anything. cb(fileId, saved) always fires: fileId is the path
+// genVolt() should write into model3d (a project-relative "Assets/x.glb"
+// once really saved, otherwise just the bare browser filename so the model
+// still previews and places even with no project open yet).
+function saveModelAsset(browserName, arrayBuffer, cb) {
+  if (!host.ok) { cb(browserName, false); return; }
+  const req = host.req++;
+  host.waiting.set(req, (res) => {
+    if (res && res.ok && res.file) cb(res.file, true);
+    else { if (res && res.error) toast(res.error, true); cb(browserName, false); }
+  });
+  toHost('saveAsset', { req, name: browserName, base64: arrayBufferToBase64(arrayBuffer) });
+}
+// Reusable model library, like Roblox Studio's Toolbox - once a .glb has
+// been imported, it's listed in the Models panel so it can be dropped into
+// the world again without re-browsing for the file.
+function registerLibraryEntry(fileId, parsed) {
+  if (modelLibrary.some((e) => e.file === fileId)) return;
+  modelLibrary.unshift({ file: fileId, label: fileId.replace(/^Assets\//, '').replace(/\.[a-z0-9]+$/i, ''), anims: parsed.anims || [] });
+  renderModelLibrary();
+}
+function renderModelLibrary() {
+  const box = $('#modelLib'); if (!box) return;
+  if (!modelLibrary.length) { box.innerHTML = '<div class="empty">No models yet. Click "+ Import" above, or drag the Model part into the world.</div>'; return; }
+  box.innerHTML = modelLibrary.map((e, i) => `<div class="mdl" data-lib="${i}" title="Place another copy of ${esc(e.label)}"><span class="g">◆</span>${esc(e.label)}</div>`).join('');
+}
+// Places a model already in the library - no file picker, just drop a copy.
+function placeModelFromLibrary(fileId, at) {
+  const [x, z] = dropPoint(at);
+  const entry = modelLibrary.find((e) => e.file === fileId);
+  const clips = (entry && entry.anims) || [];
+  const o = makeObj('model', { name: uniqueName('Model'), file: fileId, anim: clips[0] || '', scale: 100 });
+  o.x = sn(x); o.z = sn(z); o.y = 0;
+  S.objects.push(o); refreshNode(o); select(o.id); commit();
+  return o;
 }
 // The panel is sandboxed, so it can't open the character pack's .glb files
 // itself - it asks Volt Studio for the bytes (see docs/PLUGINS.md) and
@@ -1337,12 +1394,13 @@ function pickModelFile(at) {
   inp.type = 'file'; inp.accept = '.glb,.gltf,model/gltf-binary';
   inp.addEventListener('change', () => {
     const file = inp.files && inp.files[0]; if (!file) return;
-    loadModelBytes(file, (name) => {
-      const [x, z] = dropPoint(at);
-      const clips = (modelCache.get(name) && modelCache.get(name).anims) || [];
-      const o = makeObj('model', { name: uniqueName('Model'), file: name, anim: clips[0] || '', scale: 100 });
-      o.x = sn(x); o.z = sn(z); o.y = 0;
-      S.objects.push(o); refreshNode(o); select(o.id); commit();
+    loadModelBytes(file, (name, bytes, parsed) => {
+      saveModelAsset(name, bytes, (fileId, saved) => {
+        if (fileId !== name) modelCache.set(fileId, modelCache.get(name));
+        registerLibraryEntry(fileId, parsed);
+        placeModelFromLibrary(fileId, at);
+        toast(saved ? `Imported "${fileId.replace(/^Assets\//, '')}" into this project's Assets` : `Previewing "${name}" - open or save this game in a project folder so Volt can save the model for real`);
+      });
     }, (err) => toast(err.message, true));
   });
   inp.click();
@@ -1353,8 +1411,14 @@ function rebrowseModel(o) {
   inp.type = 'file'; inp.accept = '.glb,.gltf,model/gltf-binary';
   inp.addEventListener('change', () => {
     const file = inp.files && inp.files[0]; if (!file) return;
-    loadModelBytes(file, (name) => { o.file = name; refreshNode(o); renderProps(); commit(); toast('Loaded "' + name + '"'); },
-      (err) => toast(err.message, true));
+    loadModelBytes(file, (name, bytes, parsed) => {
+      saveModelAsset(name, bytes, (fileId, saved) => {
+        if (fileId !== name) modelCache.set(fileId, modelCache.get(name));
+        registerLibraryEntry(fileId, parsed);
+        o.file = fileId; refreshNode(o); renderProps(); commit();
+        toast(saved ? `Loaded "${fileId.replace(/^Assets\//, '')}"` : `Previewing "${name}" - open or save this game in a project folder so Volt can save the model for real`);
+      });
+    }, (err) => toast(err.message, true));
   });
   inp.click();
 }
@@ -2439,6 +2503,7 @@ window.addEventListener('message', (e) => {
   if (m.type === 'source' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m.source || ''); }
   if (m.type === 'asset' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m.base64 || null); }
   if (m.type === 'assetList' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m.files || []); }
+  if (m.type === 'assetSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'scriptOpened') {
     const o = byId(Number(m.objectId));
     if (o && o.kind === 'script') { o.file = String(m.file || ''); o.fn = String(m.fn || ''); o.code = ''; renderProps(); dirty = true; commit(); }
@@ -3465,6 +3530,12 @@ function frame(now) {
 // ---------------------------------------------------------------------
 function init() {
   renderTools();
+  renderModelLibrary();
+  $('#bModelImport').onclick = () => pickModelFile(null);
+  $('#modelLib').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-lib]'); if (!t) return;
+    const entry = modelLibrary[Number(t.dataset.lib)]; if (entry) placeModelFromLibrary(entry.file, null);
+  });
   let loaded = false;
   try {
     const saved = localStorage.getItem('voltWorldStudio.scene');

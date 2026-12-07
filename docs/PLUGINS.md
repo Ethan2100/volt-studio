@@ -101,6 +101,12 @@ parent.postMessage({ voltPanel: 1, type: 'toast', text: 'Saved', error: false },
 parent.postMessage({ voltPanel: 1, type: 'wide', on: true }, '*');            // asks for a much wider side pane (on: false gives it back)
 parent.postMessage({ voltPanel: 1, type: 'asset', req: 2, plugin: 'character-pack', file: 'hunter.glb' }, '*');
                                                                              // replies { voltHost: 1, type: 'asset', req: 2, base64 } - .glb only, from that plugin's own folder
+parent.postMessage({ voltPanel: 1, type: 'saveAsset', req: 3, name: 'chair.glb', base64 }, '*');
+                                                                             // writes it into this project's Assets/ folder - the only way a sandboxed
+                                                                             // panel can persist a file it only has in memory (a model import, an
+                                                                             // image picked for a UI). Replies { voltHost: 1, type: 'assetSaved', req: 3,
+                                                                             // ok: true, file: 'Assets/chair.glb', name, extension, category, label, size }
+                                                                             // or { ok: false, error } when no project is open yet.
 
 // Volt Studio -> panel
 addEventListener('message', (e) => { if (e.data && e.data.voltHost === 1) { /* hello / source / asset */ } });

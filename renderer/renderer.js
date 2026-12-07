@@ -1223,6 +1223,17 @@ window.addEventListener('message', (ev) => {
       break;
     case 'getSource': reply({ type: 'source', req: m.req, source: state.entryDoc?.cm.getValue() || editor.getValue() }); break;
     case 'openScript': openWorldStudioScript(entry, m, reply); break;
+    // A panel (World Studio's model import, a future UI editor's image
+    // import) hands over raw bytes it already read with its own file
+    // picker; this is the only way those bytes ever become a real file in
+    // the project's Assets folder, since the sandboxed iframe has no
+    // filesystem access of its own.
+    case 'saveAsset':
+      if (!state.projectRoot) { reply({ type: 'assetSaved', req: m.req, ok: false, error: 'Open or save this game in a project folder first.' }); break; }
+      api.importAssetBytes(state.projectRoot, String(m.name || ''), String(m.base64 || ''))
+        .then((result) => reply({ type: 'assetSaved', req: m.req, ...result }))
+        .catch((err) => reply({ type: 'assetSaved', req: m.req, ok: false, error: err.message }));
+      break;
     case 'insert':
       if (code != null) { editor.replaceSelection(code.endsWith('\n') ? code : `${code}\n`); editor.focus(); }
       break;

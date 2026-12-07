@@ -41,9 +41,15 @@
   #pParts { grid-area: parts; }
   #center { grid-area: center; }
   #side { grid-area: side; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); }
-  #pExplorer { flex: 1 1 42%; }
-  #pProps { flex: 1 1 58%; border-top: 1px solid var(--line); }
+  #pExplorer { flex: 1 1 32%; }
+  #pProps { flex: 1 1 40%; border-top: 1px solid var(--line); }
+  #pModels { flex: 1 1 28%; border-top: 1px solid var(--line); }
   #dockTabs { display: none; }
+  #modelLib { padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  #modelLib .mdl { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-size: 11.5px; }
+  #modelLib .mdl:hover { border-color: var(--accent2); background: #263050; }
+  #modelLib .mdl .g { color: var(--accent2); }
   .pane { background: var(--panel); min-height: 0; display: flex; flex-direction: column; }
   #pParts { border-right: 1px solid var(--line); }
   .pane > h3 { margin: 0; padding: 6px 9px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
@@ -159,7 +165,7 @@
     #dockTabs button { flex: 1; background: none; border: 0; padding: 6px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
     #dockTabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
     #side .pane { display: none; flex: 1; border-top: 0; }
-    #app[data-dock="explorer"] #pExplorer, #app[data-dock="props"] #pProps { display: flex; }
+    #app[data-dock="explorer"] #pExplorer, #app[data-dock="props"] #pProps, #app[data-dock="models"] #pModels { display: flex; }
     #side .pane > h3 { display: none; }
   }
   @media (max-width: 560px) { .tb kbd, .tb .word { display: none; } }
@@ -189,7 +195,7 @@
   #viewportHint { position:absolute; z-index:3; right:10px; bottom:10px; pointer-events:none; padding:5px 8px; color:#b7c5d7; background:rgba(12,18,28,.78); border:1px solid rgba(94,119,151,.35); border-radius:5px; font-size:10px; text-shadow:0 1px 2px #000; }
   #badge { bottom:10px; left:10px; border-color:#41536b; color:#d4e4f7; background:rgba(12,18,28,.86); }
   #status { min-height:25px; background:#151e2b; border-top:1px solid #303d50; color:#a9b8cb; padding:5px 10px; }
-  #side { background:#171e29; border-left-color:#303d50; } #pExplorer { flex:1 1 48%; } #pProps { flex:1 1 52%; }
+  #side { background:#171e29; border-left-color:#303d50; } #pExplorer { flex:1 1 30%; } #pProps { flex:1 1 38%; } #pModels { flex:1 1 32%; }
   #explorer { padding:5px 0 12px; } .row { min-height:25px; border-left-width:2px; padding-top:4px; padding-bottom:4px; }
   .row.sel { background:#213a56; border-left-color:var(--accent2); } .row .ic { font-size:12px; }
   .sec { color:var(--accent); } .f input:focus,.f select:focus { outline-color:var(--accent2); border-color:var(--accent2); }
@@ -422,7 +428,7 @@
 
     <div id="side">
       <div id="dockTabs">
-        <button data-dock="explorer">Things</button><button data-dock="props" class="on">Properties</button>
+        <button data-dock="explorer">Things</button><button data-dock="props" class="on">Properties</button><button data-dock="models">Models</button>
       </div>
       <section class="pane" id="pExplorer">
         <h3>Things <span class="spacer"></span><span class="hint">right-click a row</span></h3>
@@ -431,6 +437,10 @@
       <section class="pane" id="pProps">
         <h3>Properties</h3>
         <div class="scroll"><div id="props"></div></div>
+      </section>
+      <section class="pane" id="pModels">
+        <h3>Models <span class="spacer"></span><button class="tb icon" id="bModelImport" title="Import a .glb model from your computer">+ Import</button></h3>
+        <div class="scroll"><div id="modelLib"></div></div>
       </section>
     </div>
   </div>

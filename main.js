@@ -322,6 +322,14 @@ ipcMain.handle('project:importAssets', async (e, { root }) => {
   try { return projectFiles.importProjectAssets(requireProjectRoot(root), selected.filePaths); }
   catch (err) { return { error: err.message }; }
 });
+// A sandboxed panel (World Studio's model import, a UI editor's image
+// import) already has the file's bytes in memory via its own file picker -
+// it has no filesystem access to hand importProjectAssets a real path, so
+// this takes the bytes directly instead.
+ipcMain.handle('project:importAssetBytes', (e, { root, name, base64 }) => {
+  try { return { ok: true, ...projectFiles.importAssetBytes(requireProjectRoot(root), name, base64) }; }
+  catch (err) { return { ok: false, error: err.message }; }
+});
 
 ipcMain.handle('file:save', async (e, { filePath, content, saveAs, suggestedName }) => {
   let target = filePath;
