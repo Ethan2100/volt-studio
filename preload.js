@@ -65,10 +65,6 @@ contextBridge.exposeInMainWorld('volt', {
   pluginsOpenFolder: () => ipcRenderer.invoke('plugins:openFolder'),
   pluginsPanelUrl: (opts) => ipcRenderer.invoke('plugins:panelUrl', opts),
 
-  // AI chat (grounded in the real Volt reference; uses the user's own key)
-  aiChat: (messages) => ipcRenderer.invoke('ai:chat', { messages }),
-  aiKeyInfo: () => ipcRenderer.invoke('ai:keyInfo'),
-
   // events from the main process
   onConsole: on('console'),
   onMenu: on('menu'),

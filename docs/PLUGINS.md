@@ -3,7 +3,7 @@
 A plugin is just a folder with a `plugin.json` manifest. Drop it into:
 
 - `<Volt Studio install>/plugins/` - bundled examples (the ones that ship
-  with the app; see `plugins/vfx-engine`, `plugins/pin-diagram`,
+  with the app; see `plugins/vfx-engine`, `plugins/world-studio`,
   `plugins/pseudo-target`, `plugins/ui-kit`, `plugins/studio-kit`,
   `plugins/topdown-kit` for working, tested examples of all three kinds).
 - Your own plugins folder - open it from the **Library** tab's "Open
@@ -83,9 +83,7 @@ sandbox means the panel:
   **one self-contained HTML file** (inline the scripts and styles - the
   `world-studio` plugin does this with a tiny `build.js`).
 
-See `plugins/pin-diagram/index.html` for the simplest example: a
-pure-reference pinout table with no dependencies at all. For a big one, see
-`plugins/world-studio` - a Roblox-Studio-style 3D world editor that uses the
+See `plugins/world-studio` for a full example of a panel that uses the
 bridge below to send Volt code into the editor and to load a world back.
 
 ### Talking to the editor

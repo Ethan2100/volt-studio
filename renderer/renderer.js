@@ -196,6 +196,7 @@ function showTab(group, name) {
   container.querySelectorAll(':scope > .tab-body').forEach((p) => p.classList.toggle('active', p.dataset.panel === name));
   if (name === 'output') output.refresh();
   if (group === 'side' && name === 'assets') loadAssetBrowser();
+  if (group === 'side' && name.startsWith('panel-')) loadPanelIfNeeded(name);
 }
 document.querySelectorAll('.tabs').forEach((nav) => {
   nav.addEventListener('click', (e) => {
@@ -658,7 +659,6 @@ function scheduleCompile() {
 async function compileNow() {
   const r = await api.compile({ source: state.entryDoc?.cm.getValue() || editor.getValue(), filePath: compileFilePath(), assetDir: state.assetDir || state.projectRoot });
   state.lastResult = r;
-  updateAiErrorButton();
   if (r.ok) {
     clearError();
     if (r.target !== state.target) setTarget(r.target);
@@ -1099,8 +1099,17 @@ function addPanelTab(plugin) {
   body.appendChild(frame);
   $('side-pane').appendChild(body);
 
-  api.pluginsPanelUrl({ id: plugin.id }).then((url) => { if (url) frame.src = url; });
-  panelTabEls.push({ button, body, frame });
+  // Loaded lazily: a panel (World Studio's Three.js scene especially) only
+  // gets a real src - and starts actually running - once its tab is opened
+  // for the first time, not at startup for every installed panel plugin.
+  panelTabEls.push({ button, body, frame, urlPromise: api.pluginsPanelUrl({ id: plugin.id }), loaded: false });
+}
+
+function loadPanelIfNeeded(name) {
+  const entry = panelTabEls.find((p) => p.body.dataset.panel === name);
+  if (!entry || entry.loaded) return;
+  entry.loaded = true;
+  entry.urlPromise.then((url) => { if (url) entry.frame.src = url; });
 }
 
 function notifyWorldStudioScriptSaved(relative, fn) {
@@ -1251,209 +1260,6 @@ window.addEventListener('message', (ev) => {
 });
 
 // ---------------------------------------------------------------------
-//  AI chat - grounded in the real Volt reference (see lib/ai.js);
-//  answered by the user's own Gemini API key, kept in the main process.
-// ---------------------------------------------------------------------
-const aiHistory = []; // [{ role, content }], sent in full with every request
-
-function renderAiCode(container) {
-  container.querySelectorAll('pre code').forEach((code) => {
-    const lang = (code.className.match(/language-(\S+)/) || [])[1];
-    const mode = { volt: 'volt', cpp: 'text/x-c++src', 'c++': 'text/x-c++src', python: 'python', ruby: 'ruby', js: 'javascript', javascript: 'javascript', html: 'htmlmixed' }[lang];
-    const text = code.textContent;
-    if (mode) {
-      code.classList.add('cm-s-volt');
-      code.textContent = '';
-      CodeMirror.runMode(text, mode, code);
-    }
-    const btn = document.createElement('button');
-    btn.className = 'copy-btn';
-    btn.textContent = 'Copy';
-    btn.onclick = () => { navigator.clipboard.writeText(text); btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1200); };
-
-    const insertBtn = document.createElement('button');
-    insertBtn.className = 'copy-btn';
-    insertBtn.textContent = 'Insert';
-    insertBtn.title = 'Insert at the cursor in your editor';
-    insertBtn.onclick = () => {
-      editor.replaceSelection(text.endsWith('\n') ? text : `${text}\n`);
-      toast('Inserted into the editor');
-      editor.focus();
-    };
-
-    const replaceBtn = document.createElement('button');
-    replaceBtn.className = 'copy-btn';
-    replaceBtn.textContent = 'Replace file';
-    replaceBtn.title = 'Replace everything in the editor with this code';
-    replaceBtn.onclick = async () => {
-      const choice = await modal('Replace file with this code?',
-        '<p>This overwrites everything currently in the editor with the code block above. Undo (Ctrl+Z) still works if you change your mind.</p>',
-        [{ label: 'Cancel' }, { label: 'Replace', primary: true }]);
-      if (choice !== 1) return;
-      editor.setValue(text);
-      setDirty(true);
-      toast('Replaced the file with the AI\'s code');
-    };
-
-    const bar = document.createElement('div');
-    bar.className = 'ai-code-actions';
-    bar.append(btn, insertBtn, replaceBtn);
-    code.parentElement.insertAdjacentElement('afterend', bar);
-  });
-}
-
-function addAiMessage(role, text) {
-  const list = $('ai-messages');
-  list.querySelector('.ai-empty')?.remove();
-  const div = document.createElement('div');
-  div.className = `ai-msg ${role}`;
-  if (role === 'assistant') {
-    div.innerHTML = marked.parse(text);
-    renderAiCode(div);
-  } else {
-    div.textContent = text;
-  }
-  list.appendChild(div);
-  list.scrollTop = list.scrollHeight;
-  return div;
-}
-
-// Every question is sent with the user's current file as live context, so
-// the AI can read and reason about the actual code they're looking at
-// (and, via the Insert/Replace buttons above, write back into it) without
-// them having to paste it in themselves. This is built fresh per request
-// rather than cached in aiHistory, so it always reflects the latest edits.
-function buildCodeContext() {
-  const lang = (LANGS[state.target] && LANGS[state.target].label) || state.target;
-  let text = `[Context: the user's current .volt file, compiling to ${lang}]\n\`\`\`volt\n${editor.getValue()}\n\`\`\``;
-  if (state.lastResult && !state.lastResult.ok) {
-    text += `\n\nThis file currently fails to compile, at line ${state.lastResult.line}: ${state.lastResult.message}`;
-  }
-  return text;
-}
-
-async function sendAiMessage(text) {
-  addAiMessage('user', text);
-  aiHistory.push({ role: 'user', content: text }); // stored as plain display text
-  const list = $('ai-messages');
-  const thinking = document.createElement('div');
-  thinking.className = 'ai-thinking';
-  thinking.textContent = 'Thinking…';
-  list.appendChild(thinking);
-  list.scrollTop = list.scrollHeight;
-  $('ai-send').disabled = true;
-  // A visible, ticking counter so waiting never looks frozen - and past
-  // 10s a reminder that the request is hard-capped (see lib/ai.js), so a
-  // bad connection fails loudly within ~25s instead of hanging silently.
-  const startedAt = Date.now();
-  const ticker = setInterval(() => {
-    const secs = Math.floor((Date.now() - startedAt) / 1000);
-    thinking.textContent = secs < 10 ? `Thinking… (${secs}s)` : `Thinking… (${secs}s - will time out around 25s if the connection has stalled)`;
-  }, 1000);
-  try {
-    // Only the newest user turn is sent with fresh code context attached -
-    // earlier turns go as plain text, so the file isn't re-sent in full on
-    // every message once the conversation moves on.
-    const wireMessages = aiHistory.map((m, i) => (
-      i === aiHistory.length - 1 && m.role === 'user'
-        ? { role: m.role, content: `${buildCodeContext()}\n\n${m.content}` }
-        : m
-    ));
-    const r = await api.aiChat(wireMessages);
-    clearInterval(ticker);
-    thinking.remove();
-    if (r.ok) {
-      addAiMessage('assistant', r.reply);
-      aiHistory.push({ role: 'assistant', content: r.reply });
-    } else {
-      addAiMessage('error', r.error);
-      aiHistory.pop(); // don't keep a failed turn in the sent history
-    }
-  } catch (err) {
-    clearInterval(ticker);
-    thinking.remove();
-    addAiMessage('error', err && err.message ? err.message : String(err));
-    aiHistory.pop();
-  } finally {
-    clearInterval(ticker);
-    $('ai-send').disabled = false;
-  }
-}
-
-$('ai-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const box = $('ai-text');
-  const text = box.value.trim();
-  if (!text) return;
-  box.value = '';
-  sendAiMessage(text);
-});
-$('ai-text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ai-form').requestSubmit(); }
-});
-$('btn-ai-clear').addEventListener('click', () => {
-  aiHistory.length = 0;
-  $('ai-messages').innerHTML = '<p class="ai-empty">Ask anything about Volt - syntax, a compile error, what a built-in does - or have it write or fix code in your open file. Every question is sent with your current file as context, and any code it writes back can be inserted with one click.</p>';
-});
-
-$('ai-explain').addEventListener('click', () => sendAiMessage('Explain what this file does, in a few sentences.'));
-$('ai-fix-error').addEventListener('click', () => sendAiMessage('This file fails to compile with the error above. Explain what\'s wrong and show the fixed code.'));
-function updateAiErrorButton() {
-  $('ai-fix-error').classList.toggle('hidden', !(state.lastResult && !state.lastResult.ok));
-}
-
-// The resolved key can come from the saved setting or from the
-// GEMINI_API_KEY environment variable (see main.js's resolveAiKey) -
-// ai:keyInfo tells us which, without ever handing the actual key to the
-// renderer, so the status line can say which one is actually in effect.
-async function updateAiKeyStatus() {
-  const info = await api.aiKeyInfo();
-  if (!info.hasKey) { $('ai-key-status').textContent = 'No API key set'; return; }
-  // with several keys, say which one is in use - a key that runs out is
-  // skipped from then on, so this number moving is the sign that happened
-  const which = info.count > 1 ? ` (…${info.last4}, key ${info.using} of ${info.count})` : ` (…${info.last4})`;
-  const where = info.source === 'env' ? (info.envName || 'GEMINI_API_KEY') : 'your key';
-  $('ai-key-status').textContent = `Using ${where}${which} · ${info.model}`;
-}
-
-$('btn-ai-settings').addEventListener('click', async () => {
-  const info = await api.aiKeyInfo();
-  const envNote = info.hasKey && info.source === 'env'
-    ? `<p class="muted">Currently using the <code>${info.envName || 'GEMINI_API_KEY'}</code> environment variable (${info.count > 1 ? `${info.count} keys` : `…${info.last4}`}). Saving a key here overrides it; leave this blank and Cancel to keep using the environment variable.</p>`
-    : '<p class="muted">You can also set this via the <code>GEMINI_API_KEY</code> environment variable, or <code>GEMINI_API_KEYS</code> for several at once (and optionally <code>GEMINI_MODEL</code>), instead of saving it here.</p>';
-  const modalPromise = modal('Gemini API key',
-    `<p class="muted" style="margin-top:0">Used only to power the AI tab, called from this app's own process - your key never leaves your computer except straight to Google. Get a key at <code>aistudio.google.com</code>. You can paste several, separated by commas: if one is out of quota the next is used.</p>
-     <label style="display:block;margin-bottom:10px">API key${info.count > 1 ? 's' : ''}
-       <input type="password" id="ai-key-input" value="${escapeHtml(state.settings.geminiApiKey || '')}" placeholder="${info.hasKey && info.source === 'env' ? 'Leave blank to keep using the environment variable' : 'AIza…'}" style="width:100%;margin-top:4px;padding:7px 9px;background:var(--panel-2);border:1px solid var(--border);border-radius:7px;color:var(--text);font:inherit">
-     </label>
-     <label style="display:block;margin-bottom:10px">Model
-       <input type="text" id="ai-model-input" value="${escapeHtml(state.settings.geminiModel || '')}" placeholder="${info.model}" style="width:100%;margin-top:4px;padding:7px 9px;background:var(--panel-2);border:1px solid var(--border);border-radius:7px;color:var(--text);font:inherit">
-     </label>
-     ${envNote}`,
-    [{ label: 'Cancel' }, { label: 'Save', primary: true }]);
-  // modal()'s DOM setup (including its own default focus on the Save
-  // button) runs synchronously before it returns the pending promise, so
-  // this re-focus - onto the key field, where someone opening this dialog
-  // actually wants to type - takes effect right after, before they can
-  // notice the first focus at all.
-  const keyInput = $('ai-key-input');
-  const modelInput = $('ai-model-input');
-  keyInput.focus();
-  keyInput.select();
-  const saveOnEnter = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('modal-actions').lastElementChild.click(); } };
-  keyInput.addEventListener('keydown', saveOnEnter);
-  modelInput.addEventListener('keydown', saveOnEnter);
-
-  const choice = await modalPromise;
-  if (choice !== 1) return;
-  const geminiApiKey = keyInput.value.trim();
-  const geminiModel = modelInput.value.trim(); // blank = fall back to GEMINI_MODEL / the default
-  state.settings = await api.setSettings({ geminiApiKey, geminiModel });
-  await updateAiKeyStatus();
-  toast(geminiApiKey ? 'Saved your API key' : 'Cleared the saved key');
-});
-
-// ---------------------------------------------------------------------
 //  Resizing the panels
 // ---------------------------------------------------------------------
 function makeDraggable(handle, onMove) {
@@ -1586,7 +1392,6 @@ api.onOpenPath(async (filePath) => {
   if (last) loadDocument(last.content, last.path);
   else { loadDocument(STARTER.cpp, null); setDirty(false); }
 
-  updateAiKeyStatus();
   await Promise.all([loadReference(), loadExamples(), loadPlugins(), refreshPorts(false)]);
   editor.refresh();
   output.refresh();

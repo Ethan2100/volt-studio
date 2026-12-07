@@ -97,7 +97,6 @@
       <nav class="tabs" data-group="side">
         <button data-tab="output" class="active">Output code</button>
         <button data-tab="assets">Assets</button>
-        <button data-tab="ai">AI</button>
       </nav>
 
       <div class="tab-body active" data-panel="output">
@@ -158,26 +157,6 @@
           <button class="link-btn" data-close-tab="output">Close</button>
         </div>
         <div class="examples" id="library"></div>
-      </div>
-
-      <div class="tab-body" data-panel="ai">
-        <div class="output-bar">
-          <span class="muted" id="ai-key-status">No API key set</span>
-          <div class="spacer"></div>
-          <button class="link-btn" id="btn-ai-clear">Clear chat</button>
-          <button class="link-btn" id="btn-ai-settings">API key</button>
-        </div>
-        <div class="ai-chat" id="ai-chat">
-          <div class="ai-messages" id="ai-messages"><p class="ai-empty">Ask anything about Volt — syntax, a compile error, what a built-in does — or have it write or fix code in your open file. Every question is sent with your current file as context, and any code it writes back can be inserted with one click.</p></div>
-          <div class="ai-quick-actions" id="ai-quick-actions">
-            <button type="button" class="link-btn" id="ai-explain">Explain this file</button>
-            <button type="button" class="link-btn hidden" id="ai-fix-error">Fix this error</button>
-          </div>
-          <form class="ai-input" id="ai-form">
-            <textarea id="ai-text" placeholder="Ask about Volt syntax, or ask it to write or fix code in your file…" rows="2"></textarea>
-            <button class="btn primary" type="submit" id="ai-send">Send</button>
-          </form>
-        </div>
       </div>
     </section>
   </main>
