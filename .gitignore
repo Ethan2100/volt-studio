@@ -4,6 +4,12 @@ dist/
 .DS_Store
 examples/dungeon/moonwell/
 
+# Chromium/Electron downloads its spellcheck dictionary into the working
+# directory the first time a renderer with spellcheck enabled starts up
+# (e.g. during a headless test run) - a runtime cache file, not a project
+# asset.
+*.bdic
+
 # Compiled build output - the compiler writes a <name>/index.html folder next
 # to every .volt source it compiles; these are regenerable and don't belong
 # in version control (several got committed by accident over time).
