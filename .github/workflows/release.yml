@@ -24,30 +24,38 @@ on:
 permissions:
   contents: write
 
-jobs:
-  release:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-release]')
-    runs-on: windows-latest
-    env:
-      INSTALLER_VERSION: ${{ inputs.installer_version || '1.9.7' }}
-      VOLT_VERSION: ${{ inputs.volt_version || '3.4.0' }}
+env:
+  INSTALLER_VERSION: ${{ inputs.installer_version || '1.9.7' }}
+  VOLT_VERSION: ${{ inputs.volt_version || '3.4.0' }}
 
+jobs:
+  validate:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-release]')
+    runs-on: ubuntu-latest
     steps:
       - name: Get the code
         uses: actions/checkout@v5
 
       - name: Validate versions and release tag
-        shell: pwsh
         run: |
-          foreach ($v in @($env:INSTALLER_VERSION, $env:VOLT_VERSION)) {
-            if ($v -notmatch '^\d+\.\d+\.\d+$') {
-              throw "Versions must use MAJOR.MINOR.PATCH: $v"
-            }
-          }
+          for v in "$INSTALLER_VERSION" "$VOLT_VERSION"; do
+            if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Versions must use MAJOR.MINOR.PATCH: $v" >&2
+              exit 1
+            fi
+          done
           git fetch --tags --quiet
-          if (git tag --list "v$env:INSTALLER_VERSION") {
-            throw "Installer version $env:INSTALLER_VERSION has already been released. Choose a new installer version."
-          }
+          if git tag --list "v$INSTALLER_VERSION" | grep -q .; then
+            echo "Installer version $INSTALLER_VERSION has already been released. Choose a new installer version." >&2
+            exit 1
+          fi
+
+  build-windows:
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -95,6 +103,79 @@ jobs:
         working-directory: installer
         run: '& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" -V2 "-DVERSION=$env:INSTALLER_VERSION" installer.nsi'
 
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/*.exe
+          if-no-files-found: error
+
+  build-mac:
+    needs: validate
+    runs-on: macos-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Set application and compiler versions
+        run: |
+          npm version "$INSTALLER_VERSION" --no-git-tag-version --allow-same-version
+          file="compiler/volt.js"
+          if ! grep -qE "const VERSION = '[^']+';" "$file"; then
+            echo "Could not find the compiler VERSION declaration in $file" >&2
+            exit 1
+          fi
+          perl -0pi -e "s/const VERSION = '[^']+';/const VERSION = '$VOLT_VERSION';/" "$file"
+          if ! grep -qF "const VERSION = '$VOLT_VERSION';" "$file"; then
+            echo "Compiler version update did not persist." >&2
+            exit 1
+          fi
+
+      - name: Build macOS application (dmg + zip, unsigned)
+        run: npx electron-builder --mac --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Upload macOS installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-installer
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: [build-windows, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: dist
+
+      - name: Download macOS installer
+        uses: actions/download-artifact@v4
+        with:
+          name: mac-installer
+          path: dist
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -102,11 +183,15 @@ jobs:
           name: Volt Studio Setup ${{ env.INSTALLER_VERSION }} (Volt ${{ env.VOLT_VERSION }})
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist/*.dmg
+            dist/*.zip
           body: |
             **Volt Studio installer:** ${{ env.INSTALLER_VERSION }}
             **Volt language/compiler:** ${{ env.VOLT_VERSION }}
 
             ${{ inputs.notes || 'Unified World Studio game editor, RPG authoring tools, Shadow Lifesteal skillset and gameplay systems.' }}
 
-            Download the Windows installer below and run it. Windows may show SmartScreen because the installer is not code-signed.
+            **Windows:** download the `.exe` installer and run it. Windows may show SmartScreen because the installer is not code-signed.
+            **Mac:** download the `.dmg`, open it, and drag Volt Studio into Applications. The app isn't notarized, so the first time you open it, right-click (or Control-click) the app and choose **Open**, then confirm, instead of double-clicking.
