@@ -3,9 +3,6 @@ dist/
 *.log
 .DS_Store
 examples/dungeon/moonwell/
-examples/roguelike/yokai-descent/
-examples/roguelike/_to_delete/
-examples/roguelike/packs/
 
 # Compiled build output - the compiler writes a <name>/index.html folder next
 # to every .volt source it compiles; these are regenerable and don't belong
@@ -14,15 +11,9 @@ examples/14_html_click_counter/
 examples/15_html_quiz/
 examples/16_html_key_game/
 examples/21_html_struct_types/
-examples/26_cursed_arena_3d/
 examples/27_simple_styling/
 examples/29_anime_shot/
 examples/3d-test/room/
 examples/3d-test/showcase/
-examples/arcane-realms/Arcane Realms/
-examples/nightshift/nightshift/
 examples/ninety-nine-nights/forest/
 examples/one-more-floor/one-more-floor/
-examples/overworld/fantasy-world/
-examples/shadow-fruit/Shadow Fruit/
-examples/shadow-lifesteal/Shadow Lifesteal/
