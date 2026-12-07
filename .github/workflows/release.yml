@@ -193,5 +193,8 @@ jobs:
 
             ${{ inputs.notes || 'Unified World Studio game editor, RPG authoring tools, Shadow Lifesteal skillset and gameplay systems.' }}
 
-            **Windows:** download the `.exe` installer and run it. Windows may show SmartScreen because the installer is not code-signed.
-            **Mac:** download the `.dmg`, open it, and drag Volt Studio into Applications. The app isn't notarized, so the first time you open it, right-click (or Control-click) the app and choose **Open**, then confirm, instead of double-clicking.
+            **Windows:** download the `.exe` installer and run it. Windows may show SmartScreen because the installer is not code-signed; click **More info -> Run anyway**.
+
+            **Mac:** download the `.dmg`, open it, and drag Volt Studio into Applications. The app is not notarized, so recent macOS versions will refuse to open it the first time ("Apple could not verify... is free of malware") - right-click -> Open no longer bypasses this on current macOS. Instead, either:
+            - Run `xattr -cr "/Applications/Volt Studio.app"` once in Terminal, then open it normally, or
+            - Try to open it once (it will be blocked), then go to **System Settings -> Privacy & Security**, scroll to the Security section, and click **Open Anyway** next to the Volt Studio warning.
