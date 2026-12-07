@@ -12,6 +12,7 @@
     "predist": "node plugins/world-studio/build.js",
     "dist": "electron-builder --win",
     "dist:portable": "electron-builder --win portable",
+    "dist:mac": "electron-builder --mac",
     "compile": "node compiler/volt.js",
     "preinstaller": "node plugins/world-studio/build.js",
     "installer": "electron-builder --win dir --x64 && makensis -DVERSION=%npm_package_version% installer/installer.nsi",
@@ -59,6 +60,20 @@
         "portable"
       ],
       "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "title": "${productName} ${version}"
     },
     "nsis": {
       "oneClick": false,
