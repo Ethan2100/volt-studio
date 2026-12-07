@@ -36,11 +36,15 @@ Call `rpgStepEnemies()` every frame. NPCs register with the combat kit's
 `drawEnemyBars()` and damage-number behavior work with them. Enemies chase
 the player inside their aggro radius and attack at close range with a cooldown.
 
-## RPG Studio panel\n\nThe `plugins/rpg-studio` panel provides a Skillset Builder, live particle VFX preview/editor, local audio preview and settings editor, HUD/font preview, and NPC profile editor. It exports `.skillset.json`, VFX, audio, HUD theme and NPC profile configuration files. These exports are portable configuration assets; connecting them to a running game is currently a manual integration step.\n\n## Example project
+## RPG Studio panel
 
-See [Shadow Fruit](../examples/shadow-fruit/Shadow%20Fruit.volt) for a sample
-that combines the sword, two hostile NPCs, the existing combat HUD and a
-four-move shadow skillset.
+The `plugins/rpg-studio` panel provides a Skillset Builder, live particle VFX preview/editor, local audio preview and settings editor, HUD/font preview, and NPC profile editor. It exports `.skillset.json`, VFX, audio, HUD theme and NPC profile configuration files. These exports are portable configuration assets; connecting them to a running game is currently a manual integration step.
+
+## Example project
+
+See [Arcane Training Grounds](../examples/33_arcane_training_grounds.volt) for
+a sample that combines the sword, hostile NPCs, and the existing combat HUD
+using the RPG Kit APIs above.
 
 ## Current limitations
 

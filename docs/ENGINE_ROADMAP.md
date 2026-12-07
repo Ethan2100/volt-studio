@@ -83,4 +83,4 @@ See [`EDITOR_FEATURE_CATALOG.md`](./EDITOR_FEATURE_CATALOG.md) for the detailed 
 - **Prototype editor panel added:** inventory/equipment item authoring, quest/dialogue node layout, skill progression, enemy AI node layout, weighted loot table simulation, character stats/status-effect authoring, save/checkpoint definitions, and interaction trigger definitions.
 - **Data export:** local save/load and portable JSON export for the gameplay project.
 - **Not yet runtime-integrated:** quest/AI graph execution, inventory persistence, stat modifier application, trigger collision dispatch, and engine-side schema validation remain follow-up work. UI graph layout is authoring data, not a runtime interpreter.
-- **Sample:** Shadow Lifesteal skillset and a runnable `#html` example using the existing RPG Kit / combat APIs.
+- **Sample:** Arcane Training Grounds, a runnable `#html` example using the existing RPG Kit / combat APIs (see `examples/33_arcane_training_grounds.volt`).
