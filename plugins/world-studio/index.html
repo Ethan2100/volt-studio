@@ -163,12 +163,12 @@
     #side .pane > h3 { display: none; }
   }
   @media (max-width: 560px) { .tb kbd, .tb .word { display: none; } }
-  :root { --bg:#10141d; --panel:#171d28; --panel2:#202938; --line:#303b4d; --text:#e4eaf4; --muted:#93a1b5; --accent:#72b7ff; --accent2:#8bc5ff; --danger:#ff687a; --ok:#62d6a0; }
+  :root { --bg:#10141d; --panel:#171d28; --panel2:#202938; --line:#303b4d; --text:#e4eaf4; --muted:#93a1b5; --accent:#ffd23f; --accent2:#8bc5ff; --danger:#ff687a; --ok:#62d6a0; }
   #app { background:var(--bg); }
   .tb { background:#263346; border-color:#3a4a60; border-radius:5px; min-height:30px; padding:5px 9px; }
   .tb:hover:not(:disabled) { background:#31445e; border-color:#6c91ba; }
-  .tb.on { background:#203e5d; border-color:#6db6ff; color:#b9dcff; }
-  .tb.primary { background:#2c79bd; border-color:#4a9de4; color:#fff; } .tb.primary:hover:not(:disabled) { background:#378bd2; }
+  .tb.on { background:#3a3417; border-color:var(--accent); color:var(--accent); }
+  .tb.primary { background:var(--accent); border-color:var(--accent); color:#1b1600; font-weight:600; } .tb.primary:hover:not(:disabled) { background:#ffdc66; }
   .tb.stop { background:#9d3545; border-color:#d15b6b; color:#fff; }
   #toolbar select { background:#202d3f; border-color:#3a4a60; min-height:30px; }
   #main { grid-template-columns:minmax(132px,164px) minmax(0,1fr) minmax(228px,278px); }
@@ -176,7 +176,7 @@
   .pane > h3 { min-height:31px; padding:7px 10px; background:#202b3a; color:#b5c3d6; letter-spacing:.07em; }
   #tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding:8px; }
   .tool { min-height:61px; border-radius:6px; padding:8px 3px; background:#202c3c; border-color:#35465c; color:#c1ccda; }
-  .tool .g { color:#8bc5ff; font-size:20px; } .tool:hover { background:#2a3e55; border-color:#6daee9; }
+  .tool .g { color:var(--accent2); font-size:20px; } .tool:hover { background:#2a3e55; border-color:#6daee9; }
   #center { background:#090d14; } #vp { background:radial-gradient(ellipse at 50% 42%,#1d293b 0%,#101722 66%,#090d14 100%); }
   #viewportTools { position:absolute; z-index:4; top:9px; left:10px; right:10px; display:flex; align-items:center; gap:5px; pointer-events:none; }
   #viewportTools > * { pointer-events:auto; }
@@ -191,9 +191,9 @@
   #status { min-height:25px; background:#151e2b; border-top:1px solid #303d50; color:#a9b8cb; padding:5px 10px; }
   #side { background:#171e29; border-left-color:#303d50; } #pExplorer { flex:1 1 48%; } #pProps { flex:1 1 52%; }
   #explorer { padding:5px 0 12px; } .row { min-height:25px; border-left-width:2px; padding-top:4px; padding-bottom:4px; }
-  .row.sel { background:#213a56; border-left-color:#72b7ff; } .row .ic { font-size:12px; }
-  .sec { color:#8bc5ff; } .f input:focus,.f select:focus { outline-color:#72b7ff; border-color:#72b7ff; }
-  .f input[type=range],.f input[type=checkbox] { accent-color:#72b7ff; } .sec.adv { color:#a9b8cb; }
+  .row.sel { background:#213a56; border-left-color:var(--accent2); } .row .ic { font-size:12px; }
+  .sec { color:var(--accent); } .f input:focus,.f select:focus { outline-color:var(--accent2); border-color:var(--accent2); }
+  .f input[type=range],.f input[type=checkbox] { accent-color:var(--accent); } .sec.adv { color:#a9b8cb; }
   .render-error { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:10px; padding:28px; text-align:center; color:#e8eef7; background:radial-gradient(ellipse,#29374a,#101722 70%); }
   .render-error strong { font-size:18px; } .render-error span { max-width:440px; color:#b9c6d7; line-height:1.6; }
   .render-error small { max-width:90%; color:#8797ad; overflow-wrap:anywhere; }
@@ -256,7 +256,7 @@
   /* ---------- Properties: collapsible categories ---------- */
   .cat { border-bottom:1px solid #232e3e; }
   .cathead { display:flex; align-items:center; gap:6px; padding:6px 10px 5px; cursor:pointer;
-    color:#8bc5ff; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; background:#1b2534; }
+    color:var(--accent); font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; background:#1b2534; }
   .cathead:hover { background:#223047; }
   .cathead .caret { font-size:9px; color:#7d8ca1; }
   .cat.shut .catbody { display:none; }
@@ -283,7 +283,7 @@
   #explorer .row.anchor { box-shadow: inset 2px 0 0 var(--accent); }
   /* drag on empty space to pick everything in a rectangle */
   #boxSel { position:absolute; display:none; pointer-events:none; z-index:6;
-    border:1px solid var(--accent); background:rgba(90,168,255,.14); border-radius:2px; }
+    border:1px solid var(--accent); background:rgba(255,210,63,.14); border-radius:2px; }
   #boxSel.on { display:block; }
 </style>
 </head>
@@ -335,7 +335,7 @@
       </div>
       <div class="grp">
         <div class="grow">
-          <button class="tb primary" id="bSave" title="Save the complete game: scene and shared gameplay data">⭳ Save game</button>
+          <button class="tb primary" id="bSave" title="Write this world into your .volt file (your own code is kept)">⭳ Save world</button>
           <button class="tb" id="bSavePlay" title="Save it and run the game in Volt Studio">▶<span class="word"> Save &amp; run</span></button>
           <button class="tb" id="bMore" title="Everything else">⋯</button>
         </div>
@@ -4879,6 +4879,7 @@ const worldDefaults = () => ({
   // these, nothing is written and the game kit's own defaults stand.
   maxHp: 100, respawn: 2000, walk: 400, run: 750, jump: 430,
 });
+let GAME_DATA = null;
 let S = { world: worldDefaults(), objects: [] };
 let nextId = 1;
 const byId = (id) => S.objects.find((o) => o.id === id);
@@ -4956,7 +4957,7 @@ function makeObj(kind, over = {}) {
   if (kind === 'ball') Object.assign(o, { r: 50, y: 50, color: '#c8ccd4', glow: '', shine: false, rough: 40, metal: 0, solid: true });
   if (kind === 'cyl') Object.assign(o, { r: 30, h: 300, y: 150, color: '#8a8f99', glow: '', shine: false, rough: 40, metal: 0, solid: true });
   if (kind === 'lamp') Object.assign(o, { y: 200, color: '#ffcc88', power: 40, range: 700 });
-  if (kind === 'model') Object.assign(o, { file: '', scale: 100, solid: true });
+  if (kind === 'model') Object.assign(o, { file: '', anim: '', scale: 100, solid: true });
   if (kind === 'char') Object.assign(o, { file: 'hunter', anim: 'idle', scale: 100, solid: true });
   if (kind === 'script') Object.assign(o, { when: 'frame', code: '', file: '', fn: '' });
   if (kind === 'vfx') {
@@ -5946,7 +5947,7 @@ function loadModelBytes(file, onLoaded, onFail) {
       const box = new THREE.Box3().setFromObject(g.scene);
       const fin1 = (v) => (Number.isFinite(v) && v > 0 ? v : 0.1), fin0 = (v) => (Number.isFinite(v) ? v : 0);
       const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-      modelCache.set(file.name, { scene: g.scene, box: { x: fin1(size.x), y: fin1(size.y), z: fin1(size.z) }, center: { x: fin0(center.x), y: fin0(center.y), z: fin0(center.z) } });
+      modelCache.set(file.name, { scene: g.scene, anims: (g.animations || []).map((a) => a.name), box: { x: fin1(size.x), y: fin1(size.y), z: fin1(size.z) }, center: { x: fin0(center.x), y: fin0(center.y), z: fin0(center.z) } });
       onLoaded(file.name);
     }, () => onFail(new Error("Couldn't read \"" + file.name + "\" - use a .glb file with its textures packed inside.")));
   };
@@ -6008,7 +6009,8 @@ function pickModelFile(at) {
     const file = inp.files && inp.files[0]; if (!file) return;
     loadModelBytes(file, (name) => {
       const [x, z] = dropPoint(at);
-      const o = makeObj('model', { name: uniqueName('Model'), file: name, scale: 100 });
+      const clips = (modelCache.get(name) && modelCache.get(name).anims) || [];
+      const o = makeObj('model', { name: uniqueName('Model'), file: name, anim: clips[0] || '', scale: 100 });
       o.x = sn(x); o.z = sn(z); o.y = 0;
       S.objects.push(o); refreshNode(o); select(o.id); commit();
     }, (err) => toast(err.message, true));
@@ -6435,6 +6437,13 @@ function objForm(o) {
     return h;
   }
 
+  if (o.kind === 'model') {
+    const known = o.file && modelCache.get(o.file) ? modelCache.get(o.file).anims || [] : null;
+    if (known && known.length) h += '<div class="sec">Animation</div>' + fSelect('anim', 'Play clip', o.anim || known[0], [['', 'No animation'], ...known.map((a) => [a, a])]);
+    else if (known) h += '<div class="note">This model has no embedded animation clips.</div>';
+    else h += '<div class="note">Import a GLB model to inspect its embedded animation clips.</div>';
+    h += fNum('scale', 'Size (%)', o.scale, { min: 1 });
+  }
   if (o.kind === 'block') h += '<div class="sec">Size (cm)</div>' + fNum('w', 'Width', o.w, { min: 1 }) + fNum('h', 'Height', o.h, { min: 1 }) + fNum('d', 'Depth', o.d, { min: 1 });
   if (o.kind === 'ball') h += '<div class="sec">Size (cm)</div>' + fNum('r', 'Radius', o.r, { min: 1 });
   if (o.kind === 'cyl') h += '<div class="sec">Size (cm)</div>' + fNum('r', 'Radius', o.r, { min: 1 }) + fNum('h', 'Height', o.h, { min: 1 });
@@ -7091,28 +7100,11 @@ const host = { ok: false, req: 1, waiting: new Map() };
 function toHost(type, extra) { try { window.parent.postMessage(Object.assign({ voltPanel: 1, type }, extra || {}), '*'); } catch (e) { /* no host */ } }
 window.addEventListener('message', (e) => {
   const m = e.data; if (!m || m.voltHost !== 1) return;
+  if (m.type === 'gameData' || m.type === 'gameDataUpdated') GAME_DATA = m.data || null;
   if (m.type === 'hello') {
     host.ok = true;
-    const dataReq = host.req++;
-    toHost('getGameData', { req: dataReq });
     if (!host.greeted) { host.greeted = true; autoLoadFromFile(); askHostForCharacters(); }
     for (const o of S.objects) if (o.kind === 'char' && o.file) askHostForModel(o.file);
-    // The .volt scene import is asynchronous; re-apply shared definitions after it completes.
-    setTimeout(() => { const d = window.voltGameData; if (!d) return; let added = 0;
-      for (const a of (d.abilities || [])) if (a && a.id && !S.objects.some(o => o.sharedId === a.id)) { const o = makeObj('ability', { name: a.name || 'Ability', sharedId: a.id, description: a.description || '', damage: Number(a.power || a.damage || 20), cool: Number(a.cooldown || 800) }); S.objects.push(o); refreshNode(o); added++; }
-      for (const it of (d.items || [])) if (it && it.id && !S.objects.some(o => o.sharedId === it.id)) { const o = makeObj('item', { name: it.name || 'Item', sharedId: it.id, count: Number(it.stack || 1), heals: Number(it.heals || 0), pickup: false }); S.objects.push(o); refreshNode(o); added++; }
-      if (added) { renderExplorer(); commit(); toast(added + ' shared game records restored in the World Studio hierarchy.'); }
-    }, 650);
-  }
-  if (m.type === 'gameData' || m.type === 'gameDataUpdated') {
-    window.voltGameData = m.data || null;
-    let added = 0;
-    for (const a of (m.data && m.data.abilities || [])) if (a && a.id && !S.objects.some(o => o.sharedId === a.id)) { const o = makeObj('ability', { name: a.name || 'Ability', sharedId: a.id, description: a.description || '', damage: Number(a.power || a.damage || 20), cool: Number(a.cooldown || 800) }); S.objects.push(o); refreshNode(o); added++; }
-    for (const it of (m.data && m.data.items || [])) if (it && it.id && !S.objects.some(o => o.sharedId === it.id)) { const o = makeObj('item', { name: it.name || 'Item', sharedId: it.id, count: Number(it.stack || 1), heals: Number(it.heals || 0), pickup: false }); S.objects.push(o); refreshNode(o); added++; }
-    if (added) { renderExplorer(); commit(); toast(added + ' new game records added to the World Studio hierarchy.'); }
-    const n = m.data ? ['abilities','items','quests','skills','enemies','lootTables'].reduce((sum,k)=>sum+((m.data[k]||[]).length),0) : 0;
-    const label = document.getElementById('projectLabel');
-    if (label) label.textContent = 'World Studio · ' + n + ' shared game records';
   }
   if (m.type === 'source' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m.source || ''); }
   if (m.type === 'asset' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m.base64 || null); }
@@ -7431,7 +7423,11 @@ function itemStepLines(o, ident) {
     if (ident) L.push(`    show3d pick_${ident}, 0`);
     L.push('  }');
   }
-  if (r(o.heals) > 0) {
+  if (o.equipmentSlot) {
+    L.push(`  if held("f") and holding() == ${qs(o.name)} {`,
+      `    equipItem(${qs(o.name)}, ${qs(o.equipmentSlot)}, ${r(o.attackBonus || 0)}, ${r(o.defenceBonus || 0)})`, '  }');
+  }
+  if (r(o.heals) > 0 && !o.equipmentSlot) {
     L.push(`  if held("f") and holding() == ${qs(o.name)} {`,
       `    if takeOne(${qs(o.name)}) {`, `      healPlayer(${r(o.heals)})`, '    }', '  }');
   }
@@ -7484,7 +7480,7 @@ function compactObj(o) {
 // The World Studio part of a game file: the sky, the things in it, and
 // the solid boxes the player walks into.
 function worldLines() {
-  const w = S.world, L = [], used = new Set(), idn = new Map();
+  const w = S.world, L = [], used = new Set(), idn = new Map(), gd = (typeof GAME_DATA !== 'undefined' && GAME_DATA) || {};
   const shapes = S.objects.filter((o) => o.kind !== 'spawn' && !ATTACHED.has(o.kind));
   for (const o of shapes) idn.set(o.id, identFor(o.name, used));
   for (const o of S.objects) if (ATTACHED.has(o.kind)) idn.set(o.id, identFor(o.name, used));
@@ -7499,10 +7495,12 @@ function worldLines() {
   if (r(pw.jump) !== 430) moveSet.push(`JUMP_POWER = ${r(pw.jump)}`);
   const lifeSet = [];
   if (r(pw.maxHp) !== 100) lifeSet.push(`PLAYER_MAX_HP = ${r(pw.maxHp)}`, `PLAYER_HP = ${r(pw.maxHp)}`);
+  if (gd.stats && r(gd.stats.health) > 0) lifeSet.push(`PLAYER_MAX_HP = ${r(gd.stats.health)}`, `PLAYER_HP = ${r(gd.stats.health)}`);
   if (r(pw.respawn) !== 2000) lifeSet.push(`RESPAWN_MS = ${r(pw.respawn)}`);
   const fighters = S.objects.filter((o) => o.kind === 'ability' || o.kind === 'item' || o.kind === 'hud' || r(o.hp) > 0);
-  const needsCombat = fighters.length > 0 || lifeSet.length > 0;
-  if (needsCombat) L.push('import "combat.volt"   // health, damage, the backpack and the HUD');
+  const hasRpg = ['quests','skills','aiGraphs','lootTables','effects','saveFields','checkpoints','triggers'].some((k) => Array.isArray(gd[k]) && gd[k].length);
+  const needsCombat = fighters.length > 0 || lifeSet.length > 0 || hasRpg;
+  if (needsCombat) { L.push('import "combat.volt"   // health, damage, the backpack and the HUD'); L.push('import "rpg.volt"       // quests, progression, enemy AI, loot, effects and saves'); }
   const scriptFiles = [...new Set(S.objects.filter((o) => o.kind === 'script' && o.file).map((o) => o.file))];
   for (const file of scriptFiles) L.push('import ' + JSON.stringify(file));
   if (scriptFiles.length || needsCombat) L.push('');
@@ -7537,7 +7535,10 @@ function worldLines() {
     else if (o.kind === 'ball') L.push(`let ${n} = ball3d(${r(o.x)}, ${r(o.y)}, ${r(o.z)}, ${r(o.r)}, ${q(o.color)})`);
     else if (o.kind === 'cyl') L.push(`let ${n} = cyl3d(${r(o.x)}, ${r(o.y)}, ${r(o.z)}, ${r(o.r)}, ${r(o.h)}, ${q(o.color)})`);
     else if (o.kind === 'lamp') L.push(`let ${n} = lamp3d(${r(o.x)}, ${r(o.y)}, ${r(o.z)}, ${q(o.color)}, ${r(o.power)}, ${r(o.range)})`);
-    else if (o.kind === 'model') L.push(`let ${n} = put3d(${modelIdent.get(o.file)}, ${r(o.x)}, ${r(o.y)}, ${r(o.z)}, 0, ${r(o.scale)})`);
+    else if (o.kind === 'model') {
+      L.push(`let ${n} = put3d(${modelIdent.get(o.file)}, ${r(o.x)}, ${r(o.y)}, ${r(o.z)}, 0, ${r(o.scale)})`);
+      if (o.anim) L.push(`anim3d ${n}, ${JSON.stringify(o.anim)}`);
+    }
     else if (o.kind === 'char') {
       L.push(`let ${n} = put3d(${modelIdent.get(o.file + '.glb')}, ${r(o.x)}, ${r(o.y)}, ${r(o.z)}, 0, ${r(o.scale)})`);
       if (o.anim && !isAnimal(o.file)) L.push(`anim3d ${n}, ${JSON.stringify(o.anim)}`);
@@ -7682,12 +7683,57 @@ function worldLines() {
       for (const line of abilityFnLines(o)) L.push(line);
       L.push('');
     }
+
+    // Shared Game workspace definitions become executable Volt data.
+    for (const quest of (gd.quests || [])) {
+      const id = String(quest.id || identish(quest.name));
+      const reward = (gd.items || []).find((item) => item.id === quest.rewardItem);
+      const rewardName = reward ? reward.name : (quest.rewardItemName || quest.rewardItem || '');
+      L.push(`createQuest(${qs(id)}, ${qs(quest.name || id)}, ${Math.max(1, r(quest.goal || 1))}, ${Math.max(0, r(quest.rewardXp || 0))}, ${qs(rewardName)}, ${Math.max(0, r(quest.rewardCount || 0))})`);
+      if (quest.active !== false) L.push(`startQuest(${qs(id)})`);
+    }
+    for (const skill of (gd.skills || [])) {
+      L.push(`defineSkill(${qs(skill.id || identish(skill.name))}, ${Math.max(1, r(skill.level || 1))}, ${Math.max(0, r(skill.xpCost || 0))}, ${qs(skill.prerequisite || '')})`);
+    }
+    for (const effect of (gd.effects || [])) {
+      L.push(`defineStatus(${qs(effect.id || identish(effect.name))}, ${qs(effect.stat || 'attack')}, ${r(effect.modifier || 0)}, ${Math.max(1, r(effect.duration || 5000))})`);
+    }
+    for (const loot of (gd.lootTables || [])) {
+      const item = [...(gd.items || []), ...(gd.equipment || [])].find((entry) => entry.id === loot.itemId);
+      const itemName = item ? item.name : (loot.itemName || loot.itemId || 'Loot');
+      const color = item && item.color ? item.color : '#d9bd70';
+      L.push(`addLoot(${qs(loot.tableId || 'default')}, ${qs(itemName)}, ${clamp(r(loot.chance ?? 25), 0, 100)}, ${Math.max(1, r(loot.min || 1))}, ${Math.max(1, r(loot.max || loot.min || 1))}, ${q(color)})`);
+    }
+    for (const point of (gd.checkpoints || [])) {
+      L.push(`addTrigger(${qs('checkpoint_' + (point.id || identish(point.name)))}, ${r(point.x)}, ${r(point.z)}, ${Math.max(20, r(point.radius || 100))}, "checkpoint", "", true)`);
+    }
+    for (const trigger of (gd.triggers || [])) {
+      L.push(`addTrigger(${qs(trigger.id || identish(trigger.name))}, ${r(trigger.x)}, ${r(trigger.z)}, ${Math.max(20, r(trigger.radius || 100))}, ${qs(trigger.action || 'quest')}, ${qs(trigger.payload || trigger.targetId || '')}, ${trigger.once !== false})`);
+    }
+    for (const field of (gd.saveFields || [])) {
+      const key = 'field_' + (field.id || identish(field.name));
+      const variable = 'save_' + identish(field.id || field.name);
+      let value = field.defaultValue;
+      if (field.valueType === 'number') value = Number(value || 0);
+      else if (field.valueType === 'boolean') value = value === true || value === 'true';
+      else value = String(value ?? '');
+      L.push(`let ${variable} = saved(${qs(key)}, ${JSON.stringify(value)})`);
+    }
+    for (const obj of hurtable) {
+      if (obj.kind !== 'char' && obj.kind !== 'model') continue;
+      const npc = (gd.npcs || []).find((entry) => entry.id === obj.sharedId);
+      if (!npc) continue;
+      const graph = (gd.aiGraphs || []).find((entry) => entry.id === npc.aiGraphId);
+      const mode = graph ? graph.behaviour : (npc.archetype === 'Guard' ? 'guard' : 'aggressive');
+      L.push(`configureEnemyAI(hp_${idn.get(obj.id)}, ${idn.get(obj.id)}, ${Math.max(100, r(graph?.aggro || npc.aggro || 900))}, ${Math.max(20, r(npc.attackRange || 100))}, ${Math.max(0, r(npc.damage || 10))}, ${Math.max(0, r(npc.speed || 150))}, 650, ${qs(mode)})`);
+    }
     while (L.length && L[L.length - 1] === '') L.pop();
   }
 
   bar('When all of that runs. worldStart() happens once as the game opens,\n//  worldStep() happens every frame - the game file calls both for you.');
   L.push('let ws_tick = 0');
   L.push('fn worldStart() {');
+  if (hasRpg) { L.push('  loadRpgProgress()'); L.push('  restoreCheckpoint()'); }
   const barHuds = huds.filter((o) => o.look === 'slots');
   if (!atStart.length && !barHuds.length) L.push('  // nothing is set to run at the start yet');
   for (const o of barHuds) for (const line of hudLines(o)) L.push('  ' + line);
@@ -7695,8 +7741,20 @@ function worldLines() {
   L.push('}');
   L.push('fn worldStep() {');
   L.push('  ws_tick += 1');
-  if (hurtable.length || abilities.length || items.length) {
+  if (hurtable.length || abilities.length || items.length || hasRpg) {
     L.push('  stepCombat()        // cooldowns, the hurt flash, the floating numbers');
+    L.push('  stepRpg()           // timed effects, enemy cooldowns and progression systems');
+    L.push('  stepTriggers(PLAYER_X, PLAYER_Z)');
+    for (const obj of hurtable) {
+      if (obj.kind !== 'char' && obj.kind !== 'model') continue;
+      const npc = (gd.npcs || []).find((entry) => entry.id === obj.sharedId);
+      if (npc) L.push(`  stepEnemyAI(hp_${idn.get(obj.id)}, PLAYER_X, PLAYER_Z)`);
+    }
+    for (const field of (gd.saveFields || [])) {
+      const key = 'field_' + (field.id || identish(field.name));
+      const variable = 'save_' + identish(field.id || field.name);
+      L.push(`  save ${qs(key)}, ${variable}`);
+    }
   }
   for (const o of abilities) {
     if (o.key === 'none') continue;
@@ -7938,7 +7996,6 @@ function warnMissingDraw(merged) {
 
 function saveWorld(run) {
   if (!host.ok) { showCode(); return; }
-  if (window.voltGameData) toHost('saveGameData', { req: host.req++, data: window.voltGameData });
   getSource().then((src) => {
     const merged = spliceWorld(src);
     if (merged != null) {
@@ -8097,12 +8154,58 @@ function init() {
   select(null);
 }
 window.__worldStudio = {
-  removeShared(sharedId) { const i = S.objects.findIndex((o) => o.sharedId === sharedId); if (i < 0) return false; const removed = S.objects.splice(i, 1)[0]; if (sel === removed.id) select(null); rebuildAll(); renderExplorer(); renderProps(); commit(); return true; },
+  setGameData(data) { GAME_DATA = data && data.schema === 'volt-game-project' ? data : null; },
+  get gameData() { return GAME_DATA; },
   project(x, y, z) { camera.updateMatrixWorld(true); const v = new THREE.Vector3(x, y, z).project(camera), r = cv.getBoundingClientRect(); return [(v.x + 1) / 2 * r.width + r.left, (1 - v.y) / 2 * r.height + r.top]; },
   get gizmoK() { return gizmoScaleFor(); }, get cam() { return cam; }, get sel() { return sel; }, get scene() { return S; }, genVolt, importSource, startPlay, stopPlay, select, setTool, addPreset, get mode() { return mode; }, get play() { return play; }, snapshot, setMode };
 init();
 })();
 </script>
-<script src="./game-panel.js"></script>
-</body>
+<script>(() => {
+'use strict';
+const send=(type,extra={})=>parent.postMessage(Object.assign({voltPanel:1,type},extra),'*');
+const base=()=>({schema:'volt-game-project',version:1,abilities:[],items:[],equipment:[],npcs:[],quests:[],skills:[],aiGraphs:[],lootTables:[],stats:{health:100,mana:100,stamina:100,attack:10,defence:5,speed:100},effects:[],saveFields:[],checkpoints:[],triggers:[],hud:[]});
+let data=base(),kind='abilities',selected=null,ready=false,timer;
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const meta={abilities:['Abilities','Powers the player can equip','Ability'],items:['Items','Pickups and consumables','Item'],equipment:['Equipment','Weapons, armour and gear','Equipment'],npcs:['NPCs','Characters placed in the world','NPC'],hud:['HUD','Health bars, hotbars and on-screen displays','HUD element'],quests:['Quests & Dialogue','Objectives, conversations and rewards','Quest'],skills:['Progression','Unlocks and prerequisites','Skill'],aiGraphs:['Enemy Behaviour','Reusable enemy decision logic','AI behaviour'],lootTables:['Loot Tables','Drops from enemies and chests','Loot table'],stats:['Player Stats','Core gameplay values','Stat'],effects:['Status Effects','Timed buffs and debuffs','Effect'],saveFields:['Save Data','Values preserved between sessions','Save field'],checkpoints:['Checkpoints','Respawn and progress markers','Checkpoint'],triggers:['Interactions','Zones, doors and interaction events','Trigger']};
+const groups=[['BUILD',['abilities','items','equipment','npcs','hud']],['GAMEPLAY',['quests','skills','aiGraphs','lootTables']],['SYSTEMS',['stats','effects','saveFields','checkpoints','triggers']]];
+const list=k=>k==='stats'?Object.entries(data.stats||{}).map(([name,value])=>({id:'stat_'+name,name,value})):Array.isArray(data[k])?data[k]:[];
+function persist(){const w=window.__worldStudio;if(w&&w.setGameData)w.setGameData(data);if(ready){clearTimeout(timer);timer=setTimeout(()=>send('saveGameData',{req:Date.now(),data}),200)}}
+function field(label,key,value,type='text'){const control=type==='checkbox'?'<input data-field="'+key+'" type="checkbox" '+(value?'checked':'')+'>':'<input data-field="'+key+'" type="'+type+'" value="'+esc(value??'')+'">';return '<label class="vg-field"><span>'+label+'</span>'+control+'</label>'}
+function fields(k,r){let h=field('Name','name',r.name||'')+field('Description','description',r.description||'');
+const defs={abilities:[['Power / damage','power',20,'number'],['Cooldown (ms)','cooldown',800,'number'],['Key','key','Q'],['Affinity','affinity','Arcane']],items:[['Type','type','Consumable'],['Rarity','rarity','Common'],['Stack size','stack',1,'number'],['Healing','heals',0,'number']],equipment:[['Slot','slot','Weapon'],['Rarity','rarity','Common'],['Attack bonus','attackBonus',0,'number'],['Defence bonus','defenceBonus',0,'number'],['Required level','requiredLevel',1,'number']],npcs:[['Archetype','archetype','Melee'],['Health','health',100,'number'],['Damage','damage',10,'number'],['Move speed','speed',150,'number'],['Aggro range','aggro',900,'number'],['Attack range','attackRange',100,'number'],['AI graph ID','aiGraphId',''],['Colour','color','#68436f','color']],hud:[['Widget','widget','Health bar'],['Anchor','anchor','Bottom left'],['Colour','color','#4ade80','color']],quests:[['Objective','objective','Defeat 3 enemies'],['Goal count','goal',1,'number'],['Reward XP','rewardXp',100,'number'],['Reward item ID','rewardItem',''],['Reward item count','rewardCount',1,'number'],['Start on game start','active',true,'checkbox']],skills:[['Unlock level','level',1,'number'],['XP cost','xpCost',0,'number'],['Prerequisite skill ID','prerequisite',''],['Ability ID','abilityId','']],aiGraphs:[['Behaviour','behaviour','aggressive'],['Aggro range','aggro',900,'number']],lootTables:[['Loot table ID','tableId','default'],['Item ID','itemId',''],['Drop chance (%)','chance',25,'number'],['Minimum quantity','min',1,'number'],['Maximum quantity','max',1,'number']],effects:[['Duration (ms)','duration',5000,'number'],['Stat affected','stat','attack'],['Modifier','modifier',0,'number']],saveFields:[['Data type','valueType','number'],['Default value','defaultValue',0]],checkpoints:[['Respawn X','x',0,'number'],['Respawn Y','y',0,'number'],['Respawn Z','z',0,'number'],['Activation radius','radius',100,'number']],triggers:[['Event','event','proximity'],['Action','action','quest'],['Target / payload','payload',''],['X','x',0,'number'],['Z','z',0,'number'],['Radius','radius',200,'number'],['Fire once','once',true,'checkbox']],stats:[['Value','value',0,'number']]};
+(defs[k]||[]).forEach(d=>h+=field(d[0],d[1],r[d[1]]??d[2],d[3]||'text'));return '<div class="vg-form">'+h+'<div class="vg-actions"><button class="vg-danger" id="vg-delete">Delete</button><small>Changes save to this game automatically</small></div></div>'}
+function render(){if(!$('#vg-side'))return;
+$('#vg-side').innerHTML=groups.map(g=>'<div class="vg-group">'+g[0]+'</div>'+g[1].map(k=>'<button class="vg-nav '+(kind===k?'active':'')+'" data-kind="'+k+'">'+meta[k][0]+' <small>'+list(k).length+'</small></button>').join('')).join('');
+$('#vg-title').textContent=meta[kind][0];$('#vg-sub').textContent=meta[kind][1];
+$('#vg-list').innerHTML=list(kind).map(r=>'<button class="vg-record '+(selected===r.id?'selected':'')+'" data-id="'+esc(r.id)+'"><b>'+esc(r.name||meta[kind][2])+'</b><small>'+esc(r.description||r.type||'Click to edit')+'</small></button>').join('')||'<div class="vg-empty">Nothing here yet. Add your first '+meta[kind][2]+'.</div>';
+const r=list(kind).find(x=>x.id===selected);$('#vg-editor').innerHTML=r?fields(kind,r):'<div class="vg-empty large">Choose an entry or add a new one.</div>';
+}
+function sceneLink(k,r){const w=window.__worldStudio;if(!w||!w.addPreset)return;const objects=w.scene&&w.scene.objects||[];let o=objects.find(x=>x.sharedId===r.id);
+if(!o){const p={abilities:'ability',items:'item',equipment:'item',npcs:'char',hud:'hud'}[k]||'folder';w.addPreset(p);o=(w.scene.objects||[]).slice(-1)[0];if(o)o.sharedId=r.id;}
+if(!o)return;o.name=r.name||o.name;
+if(k==='abilities')Object.assign(o,{damage:+(r.power||20),cool:+(r.cooldown||800),key:String(r.key||'q').toLowerCase()});
+if(k==='items')Object.assign(o,{count:+(r.stack||1),heals:+(r.heals||0)});
+if(k==='equipment')Object.assign(o,{count:1,heals:0,equipmentSlot:r.slot||'Weapon',attackBonus:+(r.attackBonus||0),defenceBonus:+(r.defenceBonus||0)});
+if(k==='npcs')Object.assign(o,{hp:+(r.health||100),damage:+(r.damage||10),aggro:+(r.aggro||900),attackRange:+(r.attackRange||100),speed:+(r.speed||150),aiGraphId:r.aiGraphId||''});
+if(k==='hud')Object.assign(o,{look:'bar',shows:'health',color:r.color||'#4ade80'});
+if(w.select)w.select(o.id);
+}
+function add(){if(kind==='stats'){data.stats['newStat']=0;selected='stat_newStat';render();persist();return;}
+const r={id:kind.slice(0,-1)+'_'+Date.now(),name:meta[kind][2]+' '+(list(kind).length+1),description:''};
+const init={abilities:{power:20,cooldown:800,key:'Q',affinity:'Arcane'},items:{type:'Consumable',rarity:'Common',stack:1,heals:0},equipment:{slot:'Weapon',rarity:'Common',attackBonus:5,defenceBonus:0,requiredLevel:1},npcs:{archetype:'Melee',health:100,damage:10,speed:150,aggro:900,attackRange:100,color:'#68436f'},quests:{objective:'Defeat 3 enemies',rewardXp:100},skills:{level:1},aiGraphs:{behaviour:'Chase and attack',aggro:900},lootTables:{chance:25,min:1,max:1},hud:{widget:'Health bar',anchor:'Bottom left',color:'#4ade80'},effects:{duration:5000,stat:'attack',modifier:0},saveFields:{valueType:'number',defaultValue:0},checkpoints:{x:0,y:0,z:0},triggers:{event:'interact',action:'open door',radius:200}};
+Object.assign(r,init[kind]||{});data[kind].push(r);selected=r.id;sceneLink(kind,r);render();persist();}
+function update(key,value){let r=list(kind).find(x=>x.id===selected);if(!r)return;if(key==='active'||key==='once')value=!!value;const nums=['power','cooldown','stack','heals','health','damage','speed','aggro','attackRange','rewardXp','level','chance','min','max','duration','modifier','x','y','z','radius','value'];r[key]=nums.includes(key)?Number(value):value;if(kind==='stats')data.stats[r.name]=Number(r.value);sceneLink(kind,r);const row=$('#vg-list [data-id="'+selected+'"]');if(row){const title=row.querySelector('b');if(title)title.textContent=r.name||meta[kind][2];const sub=row.querySelector('small');if(sub)sub.textContent=r.description||r.type||'Click to edit';}persist();}
+function mount(){if($('#volt-game-dock'))return;const st=document.createElement('style');st.textContent='#volt-game-dock{position:fixed;z-index:99999;inset:0;background:#0c1017f7;color:#e9edf5;font:13px/1.45 Inter,Segoe UI,sans-serif;display:none}#volt-game-dock.open{display:flex;flex-direction:column}#volt-game-dock *{box-sizing:border-box}#vg-top{height:58px;display:flex;align-items:center;gap:14px;padding:0 20px;border-bottom:1px solid #ffffff18;background:#121923}#vg-top strong{font-size:16px}#vg-top small,.vg-record small,.vg-nav small{color:#91a0b5}#vg-close{margin-left:auto}#vg-top button{border:0;border-radius:7px;padding:9px 14px;background:#294361;color:white;cursor:pointer}#vg-body{display:grid;grid-template-columns:190px 250px minmax(280px,1fr);min-height:0;flex:1}#vg-side,#vg-list{padding:15px 10px;border-right:1px solid #ffffff18;overflow:auto}#vg-editor{padding:24px;overflow:auto;max-width:800px}.vg-group{padding:13px 10px 6px;color:#8291a6;font-size:10px;letter-spacing:.1em;font-weight:700}.vg-nav,.vg-record{width:100%;display:flex;justify-content:space-between;text-align:left;border:0;border-radius:7px;padding:10px;background:transparent;color:#e4eaf3;cursor:pointer}.vg-nav.active,.vg-record.selected{background:#253b55}.vg-record{display:block;margin-bottom:5px}.vg-record b,.vg-record small{display:block}.vg-record small{margin-top:4px;font-size:11px}.vg-field{display:block;margin-bottom:14px}.vg-field span{display:block;color:#aab5c5;margin-bottom:5px}.vg-field input{width:100%;padding:10px;border:1px solid #303c4e;border-radius:7px;background:#141b25;color:#fff}.vg-actions{display:flex;align-items:center;gap:12px;margin-top:24px}.vg-actions button{padding:9px 14px;border:0;border-radius:7px;background:#512f38;color:#fff}.vg-actions small{color:#8795a8}.vg-empty{padding:24px 10px;text-align:center;color:#8795a8}.vg-empty.large{padding:60px 20px}@media(max-width:720px){#vg-body{grid-template-columns:125px 150px minmax(230px,1fr)}}';document.head.append(st);
+const root=document.createElement('div');root.id='volt-game-dock';root.innerHTML='<header id="vg-top"><strong>Game</strong><small>One project · one source of truth</small><button id="vg-add">+ Add</button><button id="vg-close">Done</button></header><div id="vg-body"><nav id="vg-side"></nav><section id="vg-list"></section><section><h2 id="vg-title"></h2><p id="vg-sub"></p><div id="vg-editor"></div></section></div>';document.body.append(root);
+$('#vg-close').onclick=()=>root.classList.remove('open');$('#vg-add').onclick=add;
+$('#vg-side').onclick=e=>{const b=e.target.closest('[data-kind]');if(b){kind=b.dataset.kind;selected=null;render()}};
+$('#vg-list').onclick=e=>{const b=e.target.closest('[data-id]');if(b){selected=b.dataset.id;render()}};
+$('#vg-editor').addEventListener('input',e=>{const f=e.target.closest('[data-field]');if(f)update(f.dataset.field,f.type==='checkbox'?f.checked:f.value)});
+$('#vg-editor').addEventListener('click',e=>{if(e.target.id==='vg-delete'){if(kind==='stats'){delete data.stats[list(kind).find(x=>x.id===selected)?.name]}else data[kind]=data[kind].filter(x=>x.id!==selected);const w=window.__worldStudio;if(w&&w.removeShared)w.removeShared(selected);selected=null;render();persist()}});
+}
+function attach(){const save=$('#bSave');if(!save||$('#bGameData'))return;const b=document.createElement('button');b.id='bGameData';b.className='tb primary';b.textContent='✧ Game';b.title='Edit all gameplay systems in one place';save.parentElement.insertBefore(b,save);b.onclick=()=>{$('#volt-game-dock').classList.add('open');render()};send('hello');}
+window.addEventListener('message',e=>{const m=e.data;if(!m||m.voltHost!==1)return;if(m.type==='hello'){ready=true;send('getGameData',{req:Date.now()})}if((m.type==='gameData'||m.type==='gameDataUpdated')&&m.data){data=Object.assign(base(),m.data);render();setTimeout(()=>{['abilities','items','equipment','npcs','hud','quests','skills','aiGraphs','lootTables','effects','saveFields','checkpoints','triggers'].forEach(k=>list(k).forEach(r=>sceneLink(k,r)))},900)}if(m.type==='gameDataSaved'&&!m.ok)alert('Game save failed: '+(m.error||'Unknown error'))});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{mount();attach()});else{mount();attach()}
+})();</script></body>
 </html>
