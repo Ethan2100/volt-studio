@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Volt UI Maker</title>
+<style>
+:root{color-scheme:dark;--bg:#10141d;--panel:#171d28;--panel2:#202938;--line:#303b4d;--text:#e4eaf4;--muted:#93a1b5;--accent:#ffd23f;--accent2:#8bc5ff;--danger:#ff687a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--accent2)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1b1600;font-weight:600}
+button.primary:hover{background:#ffdc66}
+button.danger{background:#3a1d24;border-color:var(--danger);color:#ffb3bf}
+button.on{background:#3a3417;border-color:var(--accent);color:var(--accent)}
+input,select,textarea{background:#0c0f17;border:1px solid var(--line);border-radius:5px;padding:5px 7px;width:100%;user-select:text}
+#app{display:flex;flex-direction:column;height:100%}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:8px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header b{font-size:14px;white-space:nowrap}
+header b span{color:var(--accent)}
+.toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1}
+.sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
+.toolbar label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.toolbar select{width:auto}
+.spacer{flex:1}
+.body{flex:1;display:flex;min-height:0}
+.stageWrap{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;background:#05070c;background-image:radial-gradient(#1b2436 1px,transparent 1px);background-size:18px 18px;position:relative}
+#stageHolder{flex:none}
+#stage{position:relative;background:#0c1018;box-shadow:0 0 0 1px #2c3344,0 20px 60px rgba(0,0,0,.5);overflow:hidden;cursor:crosshair;transform-origin:top left}
+.el{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;cursor:move;word-break:break-word;font-size:16px}
+.el.sel{outline:2px solid var(--accent2);outline-offset:0}
+.el .handle{position:absolute;right:-5px;bottom:-5px;width:11px;height:11px;background:var(--accent2);border:2px solid #0c1018;border-radius:3px;cursor:nwse-resize}
+.el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.el .ph{color:var(--muted);font-size:11px;pointer-events:none}
+#marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
+aside{width:280px;background:var(--panel);border-left:1px solid var(--line);overflow:auto;flex:none}
+aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--panel2);border-bottom:1px solid var(--line)}
+.field{padding:7px 12px}
+.field label{display:block;color:var(--muted);font-size:11px;margin-bottom:3px}
+.row{display:flex;gap:6px}
+.row>*{flex:1}
+.unit{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden;flex:none;width:auto}
+.unit button{border:0;border-radius:0;padding:5px 8px;background:#0c0f17}
+.unit button.on{background:var(--accent);color:#1b1600}
+.hint{color:var(--muted);padding:10px 12px;line-height:1.55;font-size:11.5px}
+.swatch{display:flex;align-items:center;gap:6px}
+.swatch input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;flex:none;cursor:pointer}
+.scriptbox{background:#0c0f17;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--muted);word-break:break-all;margin-bottom:6px}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#202938;border:1px solid var(--accent2);padding:7px 14px;border-radius:8px;display:none;z-index:9;max-width:90%}
+#toast.err{background:#3a1d24;border-color:var(--danger)}
+</style></head><body>
+<div id="app">
+  <header>
+    <b>⚡ VOLT <span>UI MAKER</span></b>
+    <div class="toolbar">
+      <button id="addBoxBtn" title="Add a positioned box - use it for panels, labels or HUD readouts">▭ Box</button>
+      <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
+      <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
+      <span class="sep"></span>
+      <label>Screen <select id="preset"></select></label>
+      <button id="btnWide" title="More room to work with">⬌ Wide panel</button>
+      <span class="spacer"></span>
+      <button id="btnCopy" title="Copy the generated Volt code to your clipboard">Copy code</button>
+      <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
+    </div>
+  </header>
+  <div class="body">
+    <div class="stageWrap"><div id="stageHolder"><div id="stage"></div></div></div>
+    <aside id="props"></aside>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const round1 = (n) => Math.round(n * 10) / 10;
+const PRESETS = [
+  { label: 'Landscape 1280×720', w: 1280, h: 720 },
+  { label: 'Widescreen 1920×1080', w: 1920, h: 1080 },
+  { label: 'Portrait phone 390×844', w: 390, h: 844 },
+  { label: 'Square 800×800', w: 800, h: 800 },
+];
+
+let nextId = 1;
+const uid = () => nextId++;
+const ui = { canvasW: 1280, canvasH: 720, elements: [] };
+let sel = new Set();
+let hostReady = false, hydrating = false, projectOpen = false;
+let drag = null;
+
+// ---------------------------------------------------------------------
+//  Host bridge (see docs/PLUGINS.md) - identical protocol World Studio
+//  and Gameplay Studio already use, so no changes were needed on the host
+//  side: getGameData/saveGameData persist this panel's own layout inside
+//  the project's shared game-data file, openScript creates or opens a real
+//  script file for a button to call, and saveAsset writes an imported
+//  picture into the project's Assets folder (panels are sandboxed with no
+//  filesystem access of their own, so this is the only way either of those
+//  becomes a real file).
+// ---------------------------------------------------------------------
+const host = { req: 1, waiting: new Map() };
+function toHost(type, extra) { try { parent.postMessage(Object.assign({ voltPanel: 1, type }, extra || {}), '*'); } catch (e) { /* no host */ } }
+let toastTimer = 0;
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, err ? 5200 : 2800);
+}
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer); let bin = ''; const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+function stripRuntime(e) { const { localPreview, ...rest } = e; return rest; }
+
+let saveTimer = 0;
+function persist() {
+  if (!hostReady || hydrating) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const req = host.req++;
+    host.waiting.set(req, (m) => {
+      const data = (m && m.data && m.data.schema === 'volt-game-project') ? m.data : { schema: 'volt-game-project', version: 1 };
+      data.uiMaker = { canvasW: ui.canvasW, canvasH: ui.canvasH, elements: ui.elements.map(stripRuntime) };
+      const req2 = host.req++;
+      host.waiting.set(req2, () => {});
+      toHost('saveGameData', { req: req2, data });
+    });
+    toHost('getGameData', { req });
+  }, 400);
+}
+
+window.addEventListener('message', (e) => {
+  const m = e.data; if (!m || m.voltHost !== 1) return;
+  if (m.type === 'hello') { hostReady = true; const req = host.req++; host.waiting.set(req, hydrate); toHost('getGameData', { req }); }
+  if (m.type === 'gameData' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
+  if (m.type === 'gameDataSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); if (!m.ok) toast('Could not save the UI layout: ' + (m.error || 'unknown error'), true); else cb(m); }
+  if (m.type === 'gameDataUpdated' && m.data && m.data.uiMaker) hydrate({ data: m.data });
+  if (m.type === 'assetSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
+  if (m.type === 'scriptOpened' && host.waiting.has('script:' + m.objectId)) { const cb = host.waiting.get('script:' + m.objectId); host.waiting.delete('script:' + m.objectId); cb(m); }
+  if (m.type === 'scriptOpenFailed') toast(m.message || 'Could not create the script file.', true);
+});
+function hydrate(m) {
+  hydrating = true;
+  projectOpen = !(m && m.error);
+  const data = m && m.data;
+  const saved = data && data.uiMaker;
+  if (saved && Array.isArray(saved.elements)) {
+    ui.canvasW = saved.canvasW || 1280; ui.canvasH = saved.canvasH || 720;
+    ui.elements = saved.elements;
+    nextId = Math.max(1, ...ui.elements.map((e) => e.id + 1), 1);
+  }
+  hydrating = false;
+  fillPresetSelect(); renderAll();
+}
+toHost('hello');
+
+// ---------------------------------------------------------------------
+//  Adding pieces
+// ---------------------------------------------------------------------
+function cascade() { return (ui.elements.length * 4) % 30; }
+function addBox() {
+  const off = cascade();
+  ui.elements.push({ id: uid(), kind: 'box', x: 20 + off, y: 20 + off, w: 28, h: 14, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Label text' });
+  sel = new Set([ui.elements[ui.elements.length - 1].id]); renderAll(); persist();
+}
+function addButton() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Button', file: '', fn: '', scriptPending: false };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); persist();
+  createButtonScript(el);
+}
+function createButtonScript(el) {
+  if (!projectOpen) { toast('Open or save this game in a project folder, then click "Create script" again.', true); renderProps(); return; }
+  el.scriptPending = true; renderProps();
+  const key = 'script:' + el.id;
+  const timer = setTimeout(() => {
+    if (host.waiting.has(key)) { host.waiting.delete(key); el.scriptPending = false; toast('Could not confirm the script file - click "Create script" to try again.', true); renderProps(); }
+  }, 4000);
+  host.waiting.set(key, (res) => {
+    clearTimeout(timer); el.scriptPending = false;
+    if (!res || !res.file) { toast((res && res.message) || 'Could not create a script for this button.', true); renderProps(); return; }
+    el.file = res.file; el.fn = res.fn || ''; renderProps(); persist();
+    toast(`"${el.text}" now runs ${res.fn}() in ${res.file}`);
+  });
+  toHost('openScript', { objectId: el.id, name: el.text || 'Button' });
+}
+function pickImageAndAdd() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+  inp.addEventListener('change', () => {
+    const file = inp.files && inp.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onerror = () => toast('Could not read that image file.', true);
+    reader.onload = () => {
+      const off = cascade();
+      const el = { id: uid(), kind: 'image', x: 20 + off, y: 20 + off, w: 24, h: 24, unit: 'pct', bg: '', color: '#1b1600', padding: 0, radius: 6, fontSize: 16, text: '', src: '', name: file.name, localPreview: URL.createObjectURL(file) };
+      ui.elements.push(el); sel = new Set([el.id]); renderAll();
+      saveImageAsset(el, reader.result, file.name);
+    };
+    reader.readAsArrayBuffer(file);
+  });
+  inp.click();
+}
+function replaceImage(el) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+  inp.addEventListener('change', () => {
+    const file = inp.files && inp.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onerror = () => toast('Could not read that image file.', true);
+    reader.onload = () => { el.localPreview = URL.createObjectURL(file); el.src = ''; el.name = file.name; renderStage(); renderProps(); saveImageAsset(el, reader.result, file.name); };
+    reader.readAsArrayBuffer(file);
+  });
+  inp.click();
+}
+function saveImageAsset(el, arrayBuffer, name) {
+  const req = host.req++;
+  host.waiting.set(req, (res) => {
+    if (res && res.ok && res.file) { el.src = res.file; renderProps(); persist(); toast(`Saved "${res.file}" into this project's Assets`); }
+    else toast((res && res.error) || 'Previewing locally - open or save this game in a project folder to save the image for real.', true);
+  });
+  toHost('saveAsset', { req, name, base64: arrayBufferToBase64(arrayBuffer) });
+}
+
+// ---------------------------------------------------------------------
+//  Stage: a WYSIWYG canvas the size of the game's screen, scaled to fit.
+//  Position/size always live in percent of that screen (so the layout
+//  stays put on any window size); the property panel just displays them
+//  in pixels too, on request, by converting against the chosen screen size.
+// ---------------------------------------------------------------------
+function fit() {
+  const wrap = $('.stageWrap'); const maxW = Math.max(40, wrap.clientWidth - 40), maxH = Math.max(40, wrap.clientHeight - 40);
+  return Math.min(1, maxW / ui.canvasW, maxH / ui.canvasH);
+}
+function renderStage() {
+  const scale = fit();
+  const stage = $('#stage'); const holder = $('#stageHolder');
+  stage.style.width = ui.canvasW + 'px'; stage.style.height = ui.canvasH + 'px';
+  stage.style.transform = `scale(${scale})`;
+  // transform: scale() doesn't shrink the element's box for layout purposes,
+  // so without this the flex-centered wrap would centre on the full
+  // unscaled 1280x720+ footprint and the visibly-scaled canvas would land
+  // off to one side (or entirely off-screen on a small panel). Giving the
+  // holder the actual on-screen footprint keeps centering correct.
+  holder.style.width = Math.round(ui.canvasW * scale) + 'px';
+  holder.style.height = Math.round(ui.canvasH * scale) + 'px';
+  stage.dataset.scale = scale;
+  stage.innerHTML = '';
+  for (const el of ui.elements) {
+    const d = document.createElement('div');
+    d.className = 'el' + (sel.has(el.id) ? ' sel' : '');
+    d.dataset.id = el.id;
+    d.style.left = el.x + '%'; d.style.top = el.y + '%'; d.style.width = el.w + '%'; d.style.height = el.h + '%';
+    d.style.borderRadius = (el.radius || 0) + 'px';
+    if (el.kind === 'image') {
+      const preview = el.localPreview;
+      if (preview) { const img = document.createElement('img'); img.src = preview; d.appendChild(img); }
+      else { const p = document.createElement('span'); p.className = 'ph'; p.textContent = el.src ? 'Saved - reopen the image to preview it again' : '(no image)'; d.appendChild(p); }
+    } else {
+      d.style.background = el.bg || 'transparent';
+      d.style.color = el.color || '#000';
+      d.style.padding = (el.padding || 0) + 'px';
+      d.style.fontSize = (el.fontSize || 16) + 'px';
+      d.textContent = el.text || '';
+      if (el.kind === 'button') { d.style.fontWeight = '600'; d.style.boxShadow = '0 2px 0 rgba(0,0,0,.25)'; }
+    }
+    if (sel.size === 1 && sel.has(el.id)) {
+      const h = document.createElement('div'); h.className = 'handle'; h.dataset.resize = el.id;
+      d.appendChild(h);
+    }
+    stage.appendChild(d);
+  }
+}
+function stagePoint(e) {
+  const stage = $('#stage'); const scale = Number(stage.dataset.scale) || 1;
+  const r = stage.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
+}
+$('#stage').addEventListener('pointerdown', (e) => {
+  const handleId = e.target.dataset.resize;
+  const elDiv = e.target.closest('.el');
+  const p = stagePoint(e);
+  if (handleId != null) {
+    const el = ui.elements.find((x) => x.id === Number(handleId));
+    if (!el) return;
+    drag = { type: 'resize', el, startX: p.x, startY: p.y, startW: el.w, startH: el.h };
+    $('#stage').setPointerCapture(e.pointerId);
+    return;
+  }
+  if (elDiv) {
+    const id = Number(elDiv.dataset.id);
+    if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); }
+    else if (!sel.has(id)) sel = new Set([id]);
+    renderAll();
+    const origin = [...sel].map((i) => ui.elements.find((x) => x.id === i)).filter(Boolean).map((el) => ({ el, x: el.x, y: el.y }));
+    drag = { type: 'move', origin, startX: p.x, startY: p.y };
+    $('#stage').setPointerCapture(e.pointerId);
+  } else {
+    if (!e.shiftKey) sel = new Set();
+    drag = { type: 'marquee', startX: p.x, startY: p.y, x: p.x, y: p.y };
+    $('#stage').setPointerCapture(e.pointerId);
+    renderAll();
+  }
+});
+$('#stage').addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const p = stagePoint(e);
+  if (drag.type === 'move') {
+    const dxPct = (p.x - drag.startX) / ui.canvasW * 100, dyPct = (p.y - drag.startY) / ui.canvasH * 100;
+    for (const o of drag.origin) { o.el.x = clamp(o.x + dxPct, 0, 100 - o.el.w); o.el.y = clamp(o.y + dyPct, 0, 100 - o.el.h); }
+    renderStage();
+  } else if (drag.type === 'resize') {
+    const dwPct = (p.x - drag.startX) / ui.canvasW * 100, dhPct = (p.y - drag.startY) / ui.canvasH * 100;
+    drag.el.w = clamp(drag.startW + dwPct, 2, 100 - drag.el.x);
+    drag.el.h = clamp(drag.startH + dhPct, 2, 100 - drag.el.y);
+    renderStage(); renderProps();
+  } else if (drag.type === 'marquee') {
+    drag.x = p.x; drag.y = p.y;
+    let mq = document.getElementById('marquee');
+    if (!mq) { mq = document.createElement('div'); mq.id = 'marquee'; $('#stage').appendChild(mq); }
+    const x0 = Math.min(drag.startX, drag.x), y0 = Math.min(drag.startY, drag.y), x1 = Math.max(drag.startX, drag.x), y1 = Math.max(drag.startY, drag.y);
+    mq.style.left = x0 + 'px'; mq.style.top = y0 + 'px'; mq.style.width = (x1 - x0) + 'px'; mq.style.height = (y1 - y0) + 'px';
+  }
+});
+window.addEventListener('pointerup', () => {
+  if (!drag) return;
+  if (drag.type === 'marquee') {
+    const x0 = Math.min(drag.startX, drag.x) / ui.canvasW * 100, y0 = Math.min(drag.startY, drag.y) / ui.canvasH * 100;
+    const x1 = Math.max(drag.startX, drag.x) / ui.canvasW * 100, y1 = Math.max(drag.startY, drag.y) / ui.canvasH * 100;
+    if (Math.hypot(x1 - x0, y1 - y0) > 0.5) for (const el of ui.elements) if (el.x < x1 && el.x + el.w > x0 && el.y < y1 && el.y + el.h > y0) sel.add(el.id);
+  }
+  if (drag.type === 'move' || drag.type === 'resize') persist();
+  drag = null;
+  renderAll();
+});
+window.addEventListener('keydown', (e) => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName)) {
+    e.preventDefault(); deleteSelected();
+  }
+});
+function deleteSelected() { ui.elements = ui.elements.filter((e) => !sel.has(e.id)); sel = new Set(); renderAll(); persist(); }
+window.addEventListener('resize', () => renderStage());
+
+// ---------------------------------------------------------------------
+//  Property panel
+// ---------------------------------------------------------------------
+function unitRow(label, el, axis, dim) {
+  const pct = el[axis]; const px = Math.round(pct / 100 * dim);
+  const val = el.unit === 'px' ? px : round1(pct);
+  return `<div class="field"><label>${label}</label><div class="row"><input type="number" step="any" data-pos="${axis}" value="${val}"><div class="unit"><button type="button" data-unit="pct" class="${el.unit !== 'px' ? 'on' : ''}">%</button><button type="button" data-unit="px" class="${el.unit === 'px' ? 'on' : ''}">px</button></div></div></div>`;
+}
+function renderProps() {
+  const box = $('#props'); const ids = [...sel];
+  if (!ids.length) { box.innerHTML = '<div class="hint">Click "Box", "Button" or "Image" above to add a piece, then click it on the stage to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize. Delete/Backspace removes what\'s selected.</div>'; return; }
+  const els = ids.map((id) => ui.elements.find((e) => e.id === id)).filter(Boolean);
+  const one = els.length === 1 ? els[0] : null;
+  let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind[0].toUpperCase() + one.kind.slice(1)}</h3>`;
+  if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
+  if (one && one.kind !== 'image') h += `<div class="field"><label>Text</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
+  h += `<div class="field"><label>Background colour</label><div class="swatch"><input type="color" data-f="bgSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg || '') ? els[0].bg : '#000000'}"><input type="text" data-f="bg" value="${esc(els[0].bg || '')}" placeholder="transparent"></div></div>`;
+  if (els.some((e) => e.kind !== 'image')) {
+    h += `<div class="field"><label>Text colour</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
+    h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
+  }
+  h += `<div class="field"><label>Padding (px)</label><input type="number" min="0" max="200" data-f="padding" value="${els[0].padding || 0}"></div>`;
+  h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
+  if (one && one.kind === 'button') {
+    h += '<div class="field"><label>Script</label>';
+    if (one.scriptPending) h += '<div class="scriptbox">Creating the script file…</div>';
+    else if (one.fn) h += `<div class="scriptbox">Runs <b>${esc(one.fn)}()</b> in <b>${esc(one.file)}</b></div><button type="button" data-act="openScript">Open script</button>`;
+    else h += '<div class="scriptbox">No script yet - open or save this game in a project folder, then press below.</div><button type="button" data-act="createScript">Create script</button>';
+    h += '</div>';
+  }
+  if (one && one.kind === 'image') {
+    const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
+    h += `<div class="field"><label>Image</label><div class="scriptbox">${status}</div><button type="button" data-act="replaceImage">Replace image…</button></div>`;
+  }
+  h += `<div class="field"><button type="button" class="danger" data-act="deleteSel" style="width:100%">Delete${els.length > 1 ? ' selected' : ''}</button></div>`;
+  box.innerHTML = h;
+  wireProps(els, one);
+}
+function wireProps(els, one) {
+  const box = $('#props');
+  box.querySelectorAll('[data-f]').forEach((inp) => {
+    const f = inp.dataset.f;
+    const evt = inp.tagName === 'SELECT' || inp.type === 'color' ? 'input' : 'input';
+    inp.addEventListener(evt, () => {
+      if (f === 'bgSwatch') { for (const e of els) e.bg = inp.value; const t = box.querySelector('[data-f="bg"]'); if (t) t.value = inp.value; }
+      else if (f === 'bg') { for (const e of els) e.bg = inp.value; const sw = box.querySelector('[data-f="bgSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'colorSwatch') { for (const e of els) e.color = inp.value; const t = box.querySelector('[data-f="color"]'); if (t) t.value = inp.value; }
+      else if (f === 'color') { for (const e of els) e.color = inp.value; const sw = box.querySelector('[data-f="colorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'text') { if (one) one.text = inp.value; }
+      else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
+      renderStage(); persist();
+    });
+  });
+  if (one) {
+    box.querySelectorAll('[data-pos]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const axis = inp.dataset.pos; const dim = (axis === 'x' || axis === 'w') ? ui.canvasW : ui.canvasH;
+        const v = Number(inp.value) || 0;
+        one[axis] = clamp(one.unit === 'px' ? (v / dim * 100) : v, 0, 100);
+        renderStage(); persist();
+      });
+    });
+    box.querySelectorAll('[data-unit]').forEach((b) => b.addEventListener('click', () => { one.unit = b.dataset.unit; renderProps(); }));
+  }
+  box.querySelectorAll('[data-act]').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (b.dataset.act === 'deleteSel') deleteSelected();
+      if (b.dataset.act === 'createScript' && one) createButtonScript(one);
+      if (b.dataset.act === 'openScript' && one) toHost('openScript', { objectId: one.id, file: one.file, fn: one.fn, name: one.text });
+      if (b.dataset.act === 'replaceImage' && one) replaceImage(one);
+    });
+  });
+}
+function renderAll() { renderStage(); renderProps(); }
+function fillPresetSelect() {
+  const s = $('#preset');
+  s.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('') + '<option value="-1">Custom (keep current)</option>';
+  const idx = PRESETS.findIndex((p) => p.w === ui.canvasW && p.h === ui.canvasH);
+  s.value = idx >= 0 ? idx : -1;
+}
+$('#preset').addEventListener('change', () => {
+  const p = PRESETS[Number($('#preset').value)]; if (!p) return;
+  ui.canvasW = p.w; ui.canvasH = p.h; renderAll(); persist();
+});
+let wide = false;
+$('#btnWide').onclick = () => { wide = !wide; toHost('wide', { on: wide }); $('#btnWide').classList.toggle('on', wide); setTimeout(renderStage, 260); };
+
+// ---------------------------------------------------------------------
+//  Code generation: turns the layout into real Volt source. A button's
+//  click calls the script function openScript already created for it;
+//  an image is embedded the same self-contained way Volt embeds any other
+//  picture (model3d, sprites) so the finished page needs no extra files.
+// ---------------------------------------------------------------------
+function cssVal(s, fallback) { const v = String(s || '').replace(/["'<>]/g, '').trim(); return v || fallback; }
+function imgVar(el) { return 'ui_img_' + el.id; }
+function styleFor(el) {
+  let s = `position:absolute;left:${round1(el.x)}%;top:${round1(el.y)}%;width:${round1(el.w)}%;height:${round1(el.h)}%;box-sizing:border-box;`;
+  if (el.kind === 'image') return s + `border-radius:${Math.max(0, Number(el.radius) || 0)}px;object-fit:cover;`;
+  return s + `background:${cssVal(el.bg, 'transparent')};color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;border-radius:${Math.max(0, Number(el.radius) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;`;
+}
+function genCode() {
+  if (!ui.elements.length) return '';
+  const lines = ['// --- UI Maker: generated HTML UI - edit freely from here down ---'];
+  const skipped = ui.elements.filter((e) => e.kind === 'image' && !e.src).map((e) => e.name || 'an image');
+  if (skipped.length) lines.push(`// Not included yet (not saved to this project's Assets): ${skipped.join(', ')} - open or save this game in a project folder, replace the image once to save it, then generate again.`);
+  for (const el of ui.elements) if (el.kind === 'image' && el.src) lines.push(`image ${imgVar(el)} = "${el.src}"`);
+  lines.push('');
+  for (const el of ui.elements) {
+    const style = styleFor(el);
+    if (el.kind === 'box') lines.push(`html "<div style='${style}'>${esc(el.text)}</div>"`);
+    else if (el.kind === 'image' && el.src) lines.push(`# ${imgVar(el)}.style.cssText = "${style}"; document.body.appendChild(${imgVar(el)});`);
+    else if (el.kind === 'button') {
+      const call = el.fn ? `if (!__stopped) ${el.fn}().catch(__error);` : '/* this button has no script yet - open it in the UI Maker panel and press "Create script" */';
+      lines.push(`# (() => { const b = document.createElement('button'); b.textContent = ${JSON.stringify(String(el.text || 'Button'))}; b.style.cssText = "${style}border:0;cursor:pointer;"; b.onclick = () => { ${call} }; document.body.appendChild(b); })();`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+$('#addBoxBtn').onclick = addBox;
+$('#addButtonBtn').onclick = addButton;
+$('#addImageBtn').onclick = pickImageAndAdd;
+$('#btnInsert').onclick = () => {
+  const code = genCode(); if (!code) { toast('Add a box, button or image first.', true); return; }
+  toHost('insert', { code });
+  toast('Inserted at your cursor - make sure it landed at the top level of the .volt file, not inside a function or { }.');
+};
+$('#btnCopy').onclick = async () => {
+  const code = genCode(); if (!code) { toast('Add a box, button or image first.', true); return; }
+  try { await navigator.clipboard.writeText(code); toast('Code copied to clipboard'); }
+  catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
+};
+fillPresetSelect(); renderAll();
+})();
+</script>
+</body></html>

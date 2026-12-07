@@ -1,0 +1,7 @@
+{
+  "name": "ui-maker",
+  "type": "panel",
+  "version": "1.0.0",
+  "description": "A Figma-style visual editor for your game's HTML UI and HUD: place boxes, buttons and images, position them in % or pixels, set colour/padding/corner radius, then generate real Volt code for them - a button gets its own script file (created for you if it doesn't exist yet), and an imported image is saved straight into the project's Assets folder and embedded in the game file.",
+  "panel": { "entry": "index.html", "title": "UI Maker" }
+}

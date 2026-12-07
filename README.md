@@ -101,6 +101,7 @@ Start with the [beginner game workflow](docs/BEGINNER_GAME_WORKFLOW.md) for a si
 The older Gameplay Studio and RPG Studio panels are retained in the source for compatibility but are hidden from the main panel list to avoid duplicate workflows. Existing examples and `.skillset.json` assets remain usable as reference assets.
 
 - [World Studio](plugins/world-studio/index.html)
+- [UI Maker](plugins/ui-maker/index.html) - a Figma-style panel for a game's HTML UI/HUD: place boxes, buttons and images, position them in % or pixels, and generate real Volt code (a button gets its own script file; an imported picture is saved into the project's Assets folder and embedded in the game)
 - [Unified game project format](docs/UNIFIED_GAME_PROJECT.md)
 - [Shadow Lifesteal playable example](examples/shadow-lifesteal/Shadow%20Lifesteal.volt)
 - [Shadow Lifesteal skillset asset](examples/shadow-lifesteal/Shadow%20Lifesteal.skillset.json)
