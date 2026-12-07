@@ -203,7 +203,7 @@ const PIN_MODES = ['input', 'output', 'analog', 'pwm', 'servo', 'stepper'];
 const PAGE_WORDS = ['button', 'title', 'html'];
 // Game commands (#html canvas games) and list commands. Like the page words they
 // aren't keywords, so 'let box = 3' or 'fn draw()' in older programs still work.
-const GAME_WORDS = ['canvas', 'image', 'sprite', 'draw', 'paint', 'box', 'circle', 'poly', 'write', 'camera', 'touchpad', 'music', 'save', 'audio', 'sound', 'volume',
+const GAME_WORDS = ['canvas', 'image', 'video', 'sprite', 'draw', 'paint', 'box', 'circle', 'poly', 'write', 'camera', 'touchpad', 'music', 'save', 'audio', 'sound', 'volume',
   'world3d', 'clear3d', 'camera3d', 'render3d', 'move3d', 'turn3d', 'show3d', 'glow3d', 'torch3d', 'model3d', 'anim3d', 'fx3d', 'shine3d', 'burst3d', 'look3d',
   'toon3d', 'shot3d', 'lookat3d', 'shake3d', 'slowmo3d', 'hitstop3d', 'bars3d', 'sky3d', 'join3d',
   'slash3d', 'magic3d', 'shock3d', 'beam3d'];
@@ -677,6 +677,14 @@ function parse(tokens) {
         expect('=', "'='");
         const file = expect('string', 'the image file in quotes, like "tiles.png"').value;
         return { kind: 'Image', name, file, line };
+      }
+      // video clip = "intro.mp4"      (packed into the page, played with a <video> element)
+      case 'video': {
+        if (!topLevel) topLevelOnly(t);
+        const name = expect('ident', 'a name for the video').value;
+        expect('=', "'='");
+        const file = expect('string', 'the video file in quotes, like "clip.mp4"').value;
+        return { kind: 'Video', name, file, line };
       }
       // model3d hunter = "hunter.glb"      (a 3D model, put it in the world with put3d)
       case 'model3d': {
@@ -1416,6 +1424,16 @@ const GAME_RUNTIME = [
   "  im.src = src;",
   "  return im;",
   "}",
+  "// A looping, muted, autoplaying background video element - the usual shape for a hero",
+  "// clip or promo loop. It isn't added to the page preload queue (unlike images): a",
+  "// packed video can be sizeable, and waiting for it to fully decode shouldn't delay the",
+  "// rest of the program starting.",
+  "function __video(src, name) {",
+  "  const v = document.createElement('video');",
+  "  v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', '');",
+  "  v.src = src; v.load();",
+  "  return v;",
+  "}",
   "function __sprite(img, x, y, w, h, n) { return { img, x, y, w, h, n: Math.max(1, n | 0) }; }",
   "// draw options: frame, flip, angle, size (whole times), scale (percent, around the centre),",
   "// alpha, flash (pure white), tint (a colour, for white sprites like glows and smoke), glow (adds light)",
@@ -1859,6 +1877,7 @@ function generate(ast, target = 'cpp', options = {}) {
   // struct type it's reading, so this is a same-field-name heuristic, not a real per-type check).
   const floatFields = new Set();
   const audios = new Map();     // name -> Audio node
+  const videos = new Map();     // name -> Video node (.mp4/.webm/.ogv files)
   let uid = 0;                  // makes hidden helper names unique
   let loopDepth = 0;            // inside repeat/while?
   let inFunction = false;       // inside fn?
@@ -1933,8 +1952,10 @@ function generate(ast, target = 'cpp', options = {}) {
   // so the finished index.html works anywhere - even uploaded on its own.
   const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
   const SOUND_MIME = { mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4' };
+  const VIDEO_MIME = { mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg' };
   function imageSource(node) { return embedFile(node.file, node.line, MIME, "a picture", '.png, .jpg, .gif, .webp or .svg'); }
   function soundSource(f, line) { return embedFile(f, line, SOUND_MIME, "a sound", '.mp3, .ogg, .wav or .m4a'); }
+  function videoSource(node) { return embedFile(node.file, node.line, VIDEO_MIME, "a video", '.mp4, .webm or .ogv'); }
   function embedFile(f, line, types, what, list) {
     if (/^(https?:|data:)/.test(f)) return f;
     const ext = (f.split('.').pop() || '').toLowerCase();
@@ -1944,7 +1965,7 @@ function generate(ast, target = 'cpp', options = {}) {
     const dirs = [options.baseDir, ...(options.extraDirs || [])].filter(Boolean);
     if (dirs.length) {
       const full = dirs.map((d) => path.resolve(d, f)).find((x) => fs.existsSync(x));
-      if (!full) throw new VoltError(`Can't find the ${what === 'a sound' ? 'sound' : 'image'} '${f}'. Put it in the same folder as your .volt file`, line);
+      if (!full) throw new VoltError(`Can't find the ${what === 'a sound' ? 'sound' : what === 'a video' ? 'video' : 'image'} '${f}'. Put it in the same folder as your .volt file`, line);
       return `data:${types[ext]};base64,${fs.readFileSync(full).toString('base64')}`;
     }
     return `../${f.replace(/\\/g, '/')}`;   // the page sits one folder down, in name/index.html
@@ -1997,7 +2018,7 @@ function generate(ast, target = 'cpp', options = {}) {
     const clash = kind === 'param' ? false
       : kind === 'local' ? scopes[scopes.length - 1].has(name)
       : !!lookupVar(name);
-    if (pins.has(name) || funcs.has(name) || images.has(name) || models.has(name) || sprites.has(name) || audios.has(name) || clash) {
+    if (pins.has(name) || funcs.has(name) || images.has(name) || models.has(name) || sprites.has(name) || audios.has(name) || videos.has(name) || clash) {
       throw new VoltError(`'${name}' already exists`, line);
     }
   }
@@ -2121,6 +2142,11 @@ function generate(ast, target = 'cpp', options = {}) {
       checkName(node.name, node.line);
       audios.set(node.name, node);
       globals.push(`const ${node.name} = __audio([${node.files.map((f) => strLit(soundSource(f, node.line))).join(', ')}], ${strLit(node.name)});`);
+    } else if (node.kind === 'Video') {
+      gameOnly("'video'", node.line);
+      checkName(node.name, node.line);
+      videos.set(node.name, node);
+      globals.push(`const ${node.name} = __video(${strLit(videoSource(node))}, ${strLit(node.file)});`);
     } else if (node.kind === 'Sprite') {
       gameOnly("'sprite'", node.line);
       checkName(node.name, node.line);
@@ -3191,6 +3217,7 @@ function generate(ast, target = 'cpp', options = {}) {
       case 'Model3d':
       case 'Image':
       case 'Audio':
+      case 'Video':
         return [];  // loaded in pass 1
 
       case 'Sound': {

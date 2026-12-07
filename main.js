@@ -314,7 +314,7 @@ ipcMain.handle('project:importAssets', async (e, { root }) => {
   const selected = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
     filters: [
-      { name: 'Volt assets', extensions: ['glb', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'wav', 'mp3', 'ogg', 'm4a'] },
+      { name: 'Volt assets', extensions: ['glb', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'wav', 'mp3', 'ogg', 'm4a', 'mp4', 'webm', 'ogv'] },
       { name: 'All files', extensions: ['*'] },
     ],
   });

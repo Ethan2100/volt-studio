@@ -1,7 +1,7 @@
 {
   "name": "ui-maker",
   "type": "panel",
-  "version": "1.1.0",
-  "description": "A Figma-style visual editor for your game's HTML UI and HUD: place boxes, buttons and images across multiple screens (a HUD, a pause menu, an inventory...), position them in % or pixels, set colour/padding/corner radius, reorder layers, and undo/redo every change - then generate real Volt code for them. A button gets its own script file (created for you if it doesn't exist yet), or can show/hide/toggle another screen directly (also callable from any script by name), and an imported image is saved straight into the project's Assets folder and embedded in the game file.",
+  "version": "1.2.0",
+  "description": "A Figma-style visual editor for your game's HTML UI and HUD: place boxes, buttons, images and background/promo videos across multiple screens (a HUD, a pause menu, an inventory...), position them in % or pixels, set colour/padding/corner radius, apply holographic shimmer or glitch backgrounds or make a background invisible with one click, reorder layers, and undo/redo every change - then generate real Volt code for them. A button gets its own script file (created for you if it doesn't exist yet), or can show/hide/toggle another screen directly (also callable from any script by name), and an imported image or video is saved straight into the project's Assets folder and embedded in the game file.",
   "panel": { "entry": "index.html", "title": "UI Maker" }
 }

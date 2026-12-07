@@ -281,6 +281,7 @@ function assetIcon(asset) {
   if (asset.category === 'Models') return '◇';
   if (asset.category === 'Textures') return '▧';
   if (asset.category === 'Audio') return '♫';
+  if (asset.category === 'Video') return '▶';
   return '•';
 }
 function visibleAssets() {
@@ -296,7 +297,7 @@ function renderAssetBrowser() {
   }
   $('btn-assets-import').disabled = false; $('btn-assets-refresh').disabled = false;
   if (!assetState.items.length) {
-    box.innerHTML = '<div class="project-empty">No supported assets found. Import GLB models, PNG/JPEG images, or WAV/MP3/OGG/M4A audio.</div>';
+    box.innerHTML = '<div class="project-empty">No supported assets found. Import GLB models, PNG/JPEG images, WAV/MP3/OGG/M4A audio, or MP4/WebM/Ogg video.</div>';
     return;
   }
   const shown = visibleAssets();
@@ -337,7 +338,8 @@ function insertAssetDeclaration(asset) {
   const quotedFile = JSON.stringify(file);
   const declaration = asset.category === 'Models' ? `model3d ${name} = ${quotedFile}`
     : asset.category === 'Textures' ? `image ${name} = ${quotedFile}`
-      : `audio ${name} = ${quotedFile}`;
+      : asset.category === 'Video' ? `video ${name} = ${quotedFile}`
+        : `audio ${name} = ${quotedFile}`;
   editor.replaceSelection(`${declaration}\n`);
   setDirty(true); scheduleCompile(); editor.focus();
 }
@@ -353,7 +355,7 @@ async function selectProjectAsset(file) {
   }
   preview.innerHTML = `<b>${escapeHtml(asset.name)}</b><span> · ${escapeHtml(asset.label)} · ${assetSize(asset.size)}</span><div class="asset-preview-content muted">Loading preview…</div><div class="asset-actions"><button class="link-btn" id="btn-insert-asset">Insert Volt declaration</button><span class="muted">${escapeHtml(asset.file)}</span></div>`;
   $('btn-insert-asset').onclick = () => insertAssetDeclaration(asset);
-  if (asset.category !== 'Textures' && asset.category !== 'Audio') {
+  if (asset.category === 'Models') {
     preview.querySelector('.asset-preview-content').textContent = 'GLB model is ready to reference from a Volt game. Previewing models in the Asset Browser is not supported yet.';
     return;
   }
@@ -362,6 +364,7 @@ async function selectProjectAsset(file) {
     if (token !== assetState.previewToken || assetState.selected?.file !== asset.file) return;
     const content = preview.querySelector('.asset-preview-content');
     if (asset.category === 'Textures') content.innerHTML = `<img alt="Preview of ${escapeHtml(asset.name)}" src="${data}">`;
+    else if (asset.category === 'Video') content.innerHTML = `<video controls preload="none" src="${data}" style="max-width:100%">Video preview is not supported by this system.</video>`;
     else content.innerHTML = `<audio controls preload="none" src="${data}">Audio preview is not supported by this system.</audio>`;
   } catch (err) {
     if (token === assetState.previewToken) preview.querySelector('.asset-preview-content').textContent = err.message;
