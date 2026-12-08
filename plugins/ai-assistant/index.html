@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>AI Assistant</title>
+<title>Jolt</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0e15;--panel:#141a26;--panel2:#1b2330;--panel3:#212b3c;--line:#2a3344;--line2:#3c4a63;--text:#e7ecf6;--muted:#8695ab;--accent:#ffd23f;--accent2:#7db8ff;--danger:#ff6b7d;--radius:8px;--radius-sm:5px}
 *{box-sizing:border-box}
@@ -35,14 +35,14 @@ pre{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-s
 </head>
 <body>
 <header>
-  <h1>AI Assistant</h1>
+  <h1>Jolt</h1>
   <p>Describe a simple one-page site and it writes real Volt code - runs entirely on your computer, no account or internet needed after the first download.</p>
 </header>
 <main>
 
   <div id="downloadCard" class="card" style="display:none">
     <div class="muted" style="margin-bottom:8px">The assistant's model (about 1.1GB) hasn't been downloaded yet. This happens once - after that, everything runs offline on this computer.</div>
-    <button class="primary" id="btnDownload">Download AI assistant (~1.1GB)</button>
+    <button class="primary" id="btnDownload">Download Jolt (~1.1GB)</button>
     <div id="progWrap">
       <div id="progBar"><div id="progFill"></div></div>
       <div id="progLabel">Starting download...</div>
@@ -121,12 +121,12 @@ $('btnDownload').addEventListener('click', async () => {
   $('progWrap').style.display = 'block';
   const result = await ask('aiDownload');
   if (result.ok) {
-    toast('AI assistant downloaded.');
+    toast('Jolt downloaded.');
     checkStatus();
   } else {
     toast(result.error || 'Download failed.', true);
     $('btnDownload').disabled = false;
-    $('btnDownload').textContent = 'Download AI assistant (~1.1GB)';
+    $('btnDownload').textContent = 'Download Jolt (~1.1GB)';
   }
 });
 
