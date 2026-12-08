@@ -143,7 +143,7 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
         <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
         <button id="addShapeBtn" title="Add a decorative shape - circle, triangle, diamond, pentagon, hexagon or star - with a solid, gradient or holographic fill and an optional border">◆ Shape</button>
         <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
-        <button id="addVideoBtn" title="Import a background/promo video clip - plays muted, looping and automatically">▶ Video</button>
+        <button id="addVideoBtn" title="Import a video clip - a background loop, promo or cutscene; volume, looping, autoplay and player controls are set in its properties">▶ Video</button>
       </div>
       <div class="toolGroup">
         <button id="addPromptBtn" title="Add an interaction prompt - a key + label you show/hide from a script when the player is near something, e.g. &quot;E: Open door&quot;">⌨ Prompt</button>
@@ -560,7 +560,7 @@ function renderStage() {
       if (preview) {
         const media = document.createElement(el.kind === 'video' ? 'video' : 'img');
         media.src = preview;
-        if (el.kind === 'video') { media.muted = true; media.loop = true; media.autoplay = true; media.playsInline = true; }
+        if (el.kind === 'video') { media.muted = true; media.loop = el.videoLoop !== false; media.autoplay = true; media.playsInline = true; }
         d.appendChild(media);
       } else { const p = document.createElement('span'); p.className = 'ph'; p.textContent = el.src ? `Saved - reopen the ${el.kind} to preview it again` : `(no ${el.kind})`; d.appendChild(p); }
     } else if (el.kind === 'prompt') {
@@ -1109,7 +1109,20 @@ function renderProps() {
   }
   if (one && one.kind === 'video') {
     const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
-    h += `<div class="field"><label>Video</label><div class="scriptbox">${status}<br>Plays muted, looping and automatically once the game starts.</div><button type="button" data-act="replaceVideo">Replace video…</button></div>`;
+    h += `<div class="field"><label>Video</label><div class="scriptbox">${status}</div><button type="button" data-act="replaceVideo">Replace video…</button></div>`;
+    // Playback: everything defaults to the old fixed behaviour (muted, looping,
+    // autoplaying, no controls) so existing projects generate the same code.
+    const muted = one.videoMuted !== false;
+    const vol = one.videoVolume == null ? 100 : one.videoVolume;
+    const chk = (f, on, label) => `<div class="field"><label><input type="checkbox" data-fchk="${f}" ${on ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">${label}</label></div>`;
+    h += chk('videoMuted', muted, 'Muted');
+    if (!muted) {
+      h += `<div class="field"><label>Volume (%)</label><div class="row"><input type="range" min="0" max="100" step="1" data-f="videoVolume" value="${vol}" style="flex:1"><input type="number" min="0" max="100" data-f="videoVolume" value="${vol}" style="max-width:64px"></div></div>`;
+    }
+    h += chk('videoLoop', one.videoLoop !== false, 'Loop');
+    h += chk('videoAutoplay', one.videoAutoplay !== false, 'Play automatically');
+    h += chk('videoControls', !!one.videoControls, 'Show player controls (play/pause, seek, volume)');
+    h += `<div class="field"><div class="scriptbox">${!muted && one.videoAutoplay !== false ? 'Browsers block sound on autoplay until the player clicks or presses a key - the video starts muted if so and unmutes on the first click/key. ' : ''}The editor preview is always muted.</div></div>`;
   }
   h += `<div class="field"><button type="button" class="danger" data-act="deleteSel" style="width:100%">Delete${els.length > 1 ? ' selected' : ''}</button></div>`;
   box.innerHTML = h;
@@ -1137,6 +1150,7 @@ function wireProps(els, one) {
       else if (f === 'barColorSwatch') { if (one) one.barColor = inp.value; const t = box.querySelector('[data-f="barColor"]'); if (t) t.value = inp.value; }
       else if (f === 'barColor') { if (one) one.barColor = inp.value; const sw = box.querySelector('[data-f="barColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'text' || f === 'name' || f === 'keyLabel' || f === 'speaker') { if (one) one[f] = inp.value; }
+      else if (f === 'videoVolume') { const v = clamp(Number(inp.value) || 0, 0, 100); if (one) one.videoVolume = v; box.querySelectorAll('[data-f="videoVolume"]').forEach((o) => { if (o !== inp) o.value = v; }); }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
     };
@@ -1268,6 +1282,30 @@ $('#btnWide').onclick = () => { wide = !wide; toHost('wide', { on: wide }); $('#
 function cssVal(s, fallback) { const v = String(s || '').replace(/["'<>]/g, '').trim(); return v || fallback; }
 function isMediaKind(k) { return k === 'image' || k === 'video'; }
 function mediaVar(el) { return (el.kind === 'video' ? 'ui_vid_' : 'ui_img_') + el.id; }
+// Video playback settings, applied after the element is created (both the
+// Volt `video` keyword and toPlainJs() create it muted/looping/autoplaying).
+// Returns '' when everything is still at those defaults, so older projects
+// generate byte-identical code. Unmuted autoplay is blocked by browsers until
+// a user gesture: if play() is refused, start muted and unmute on the
+// player's first click or key press instead of silently not playing.
+function videoPlaybackFor(el, v) {
+  if (el.kind !== 'video') return '';
+  const muted = el.videoMuted !== false;
+  const vol = round1(clamp(el.videoVolume == null ? 100 : Number(el.videoVolume) || 0, 0, 100)) / 100;
+  const loop = el.videoLoop !== false;
+  const autoplay = el.videoAutoplay !== false;
+  const controls = !!el.videoControls;
+  let s = '';
+  if (!loop) s += ` ${v}.loop = false;`;
+  if (controls) s += ` ${v}.controls = true;`;
+  if (vol !== 1) s += ` ${v}.volume = ${vol};`;
+  if (!autoplay) s += ` ${v}.autoplay = false; ${v}.pause();`;
+  if (!muted) {
+    s += ` ${v}.muted = false;`;
+    if (autoplay) s += ` ${v}.play().catch(function () { ${v}.muted = true; ${v}.play().catch(function () {}); var u = function () { ${v}.muted = false; ${v}.play().catch(function () {}); window.removeEventListener('pointerdown', u); window.removeEventListener('keydown', u); }; window.addEventListener('pointerdown', u); window.addEventListener('keydown', u); });`;
+  }
+  return s;
+}
 // Returns the CSS class for any of the holographic or shader-style animated
 // background presets, or '' for a plain solid/gradient fill. Despite the
 // name (kept for the smaller diff against the original holo-only code), this
@@ -1511,7 +1549,7 @@ function genVoltLines() {
       else if (isMediaKind(el.kind) && el.src) {
         const mv = mediaVar(el);
         const mediaCls = cls ? `${mv}.className = ${jstr(cls)}; ` : '';
-        lines.push(`# ${mediaCls}${mv}.style.cssText = ${jstr(style)}; ${target}.appendChild(${mv});${animExtraFor(el, mv)}`);
+        lines.push(`# ${mediaCls}${mv}.style.cssText = ${jstr(style)}; ${target}.appendChild(${mv});${videoPlaybackFor(el, mv)}${animExtraFor(el, mv)}`);
       }
       else if (el.kind === 'button') {
         const action = el.action || 'script';
