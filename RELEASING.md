@@ -3,7 +3,7 @@
 The installer and Volt language have independent version numbers.
 
 For this release:
-- **Volt Studio installer/application:** `1.11.4`
+- **Volt Studio installer/application:** `1.11.5`
 - **Volt language/compiler:** `3.8.0`
 
 ## Build and publish
@@ -11,7 +11,7 @@ For this release:
 1. Merge the prepared feature branch into `main` after reviewing the pull request and test results.
 2. Open the repository's **Actions** tab.
 3. Select **Build and release**, then **Run workflow**.
-4. Set **installer_version** to `1.11.4`.
+4. Set **installer_version** to `1.11.5`.
 5. Set **volt_version** to `3.8.0`.
 6. Add release notes and run the workflow.
 7. Wait for the Windows build, the macOS build, tests, the compiler version check and installer packaging to finish.

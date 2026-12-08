@@ -168,4 +168,44 @@ test('withPriorContext is a no-op for a standalone message with no earlier user 
   assert.strictEqual(assistant.withPriorContext([], 'make a site for "Cuppa Joy"'), 'make a site for "Cuppa Joy"');
 });
 
+// --- UI Maker pieces ---------------------------------------------------
+
+test('wantsUiPiece requires both a build verb and a UI noun - a bare mention or a bare verb is not enough', () => {
+  assert.strictEqual(assistant.wantsUiPiece('add a button that says hi'), true);
+  assert.strictEqual(assistant.wantsUiPiece('create a text box for the score'), true);
+  assert.strictEqual(assistant.wantsUiPiece('how do buttons work in volt?'), false, 'a question about buttons, no build verb');
+  assert.strictEqual(assistant.wantsUiPiece('add more detail to that explanation'), false, 'a build verb with no UI noun');
+});
+
+test('classifyUiKind picks button when asked, box otherwise', () => {
+  assert.strictEqual(assistant.classifyUiKind('add a button that opens the shop'), 'button');
+  assert.strictEqual(assistant.classifyUiKind('add a text box with the player name'), 'box');
+});
+
+test('buildUiPieceGrammar is a single fixed shape - label then action, no open loops', () => {
+  const g = assistant.buildUiPieceGrammar();
+  assert.ok(g.includes('root'));
+  assert.ok(g.includes('label:'));
+  assert.ok(g.includes('action:'));
+  assert.ok(!/[*+]/.test(g.replace(/\{1,\d+\}/g, '')), 'no open-ended repetition operators outside the bounded character classes');
+});
+
+test('parseUiPieceOutput reads the label/action lines back out of the model output', () => {
+  const piece = assistant.parseUiPieceOutput('label: "Buy a coffee"\naction: "Open the checkout page"');
+  assert.strictEqual(piece.label, 'Buy a coffee');
+  assert.strictEqual(piece.action, 'Open the checkout page');
+});
+
+test('parseUiPieceOutput falls back to a safe default label rather than an empty one', () => {
+  const piece = assistant.parseUiPieceOutput('garbage, no labeled lines at all');
+  assert.strictEqual(piece.label, 'Button');
+  assert.strictEqual(piece.action, '');
+});
+
+test('actionImpliesScript treats an explicit "nothing" answer as no script, and a real action as one', () => {
+  assert.strictEqual(assistant.actionImpliesScript("Nothing - it's just a label."), false);
+  assert.strictEqual(assistant.actionImpliesScript(''), false);
+  assert.strictEqual(assistant.actionImpliesScript('Open the checkout page'), true);
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? 'some failed' : '0 failed'}`);

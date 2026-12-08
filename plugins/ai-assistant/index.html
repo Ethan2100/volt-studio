@@ -167,9 +167,15 @@ function addAssistantMessage(result, skipHistory) {
     html += `<pre>${escapeHtml(result.code)}</pre>`;
     html += '<div class="actions"><button class="primary" data-act="insert">Insert into my game</button></div>';
   }
+  if (result.type === 'ui' && result.piece) {
+    html += '<div class="actions"><button class="primary" data-act="addUi">Add to my UI</button></div>';
+  }
   const el = addMessageEl('assistant', html);
   if (result.type === 'code' && result.code) {
     el.querySelector('[data-act="insert"]').addEventListener('click', () => confirmInsert(el, result.code));
+  }
+  if (result.type === 'ui' && result.piece) {
+    el.querySelector('[data-act="addUi"]').addEventListener('click', () => confirmUiPiece(el, result.piece));
   }
 }
 
@@ -188,6 +194,39 @@ function confirmInsert(el, code) {
   yes.addEventListener('click', () => {
     toHost('replace', { code });
     actions.innerHTML = '<span class="muted">Inserted - Ctrl+Z undoes it.</span>';
+  });
+  no.addEventListener('click', () => { actions.innerHTML = ''; });
+  row.appendChild(yes); row.appendChild(no);
+  actions.appendChild(row);
+}
+
+// Same confirm-before-apply shape as confirmInsert, but for a UI Maker
+// piece: 'safe access' means Jolt never writes the project's game-data
+// file without the user explicitly saying yes here.
+function confirmUiPiece(el, piece) {
+  const actions = el.querySelector('.actions');
+  actions.innerHTML = '';
+  const warn = document.createElement('span');
+  warn.className = 'muted';
+  warn.style.cssText = 'display:block;margin-bottom:6px';
+  warn.textContent = 'Adds it to the active UI Maker screen - open UI Maker to move, style, or remove it.';
+  actions.appendChild(warn);
+  const row = document.createElement('div');
+  row.className = 'row';
+  const yes = document.createElement('button'); yes.className = 'primary'; yes.textContent = 'Add it';
+  const no = document.createElement('button'); no.textContent = 'Cancel';
+  yes.addEventListener('click', async () => {
+    yes.disabled = true; no.disabled = true;
+    const result = await ask('aiApplyUiPiece', { piece });
+    if (result.ok) {
+      actions.innerHTML = '<span class="muted">Added to UI Maker' + (result.scripted ? ' with a starter script.' : '.') + '</span>';
+    } else {
+      toast(result.error || "Couldn't add that.", true);
+      actions.innerHTML = '';
+      actions.appendChild(warn);
+      actions.appendChild(row);
+      yes.disabled = false; no.disabled = false;
+    }
   });
   no.addEventListener('click', () => { actions.innerHTML = ''; });
   row.appendChild(yes); row.appendChild(no);

@@ -1194,6 +1194,83 @@ async function openWorldStudioScript(entry, message, reply) {
   } catch (err) { reply({ type: 'scriptOpenFailed', message: err.message || 'Could not open script file.' }); }
 }
 
+// Recomputes a fresh id the same way UI Maker's own hydrate() does (see
+// plugins/ui-maker/index.html) - scan every screen, element and preset id
+// already in the doc and return one past the max, so a piece Jolt adds
+// never collides with anything UI Maker itself assigns later.
+function nextUiMakerId(uiMaker) {
+  let maxId = 0;
+  for (const s of uiMaker.screens || []) {
+    maxId = Math.max(maxId, Number(s.id) || 0);
+    for (const el of s.elements || []) maxId = Math.max(maxId, Number(el.id) || 0);
+  }
+  for (const p of uiMaker.presets || []) maxId = Math.max(maxId, Number(p.id) || 0);
+  return maxId + 1;
+}
+
+const AI_UI_PIECE_KINDS = ['box', 'button'];
+
+async function applyAiUiPiece(entry, m, reply) {
+  if (!state.projectRoot) {
+    reply({ type: 'aiUiPieceApplied', req: m.req, ok: false, error: 'Open or save this game in a project folder first.' });
+    return;
+  }
+  const piece = m.piece && typeof m.piece === 'object' ? m.piece : null;
+  if (!piece || !AI_UI_PIECE_KINDS.includes(piece.kind)) {
+    reply({ type: 'aiUiPieceApplied', req: m.req, ok: false, error: 'Unsupported UI piece.' });
+    return;
+  }
+  try {
+    const data = await api.readGameData(state.projectRoot);
+    if (!data.uiMaker || typeof data.uiMaker !== 'object') {
+      data.uiMaker = { activeScreenId: null, screens: [], presets: [], target: 'game', pageTitle: '', pageDescription: '', pageFile: '' };
+    }
+    if (!Array.isArray(data.uiMaker.screens)) data.uiMaker.screens = [];
+    if (!data.uiMaker.screens.length) {
+      data.uiMaker.screens.push({ id: nextUiMakerId(data.uiMaker), name: 'Screen 1', canvasW: 1280, canvasH: 720, visibleAtStart: true, transition: '', elements: [] });
+    }
+    if (!data.uiMaker.activeScreenId || !data.uiMaker.screens.some((s) => s.id === data.uiMaker.activeScreenId)) {
+      data.uiMaker.activeScreenId = data.uiMaker.screens[0].id;
+    }
+    const screen = data.uiMaker.screens.find((s) => s.id === data.uiMaker.activeScreenId) || data.uiMaker.screens[0];
+    if (!Array.isArray(screen.elements)) screen.elements = [];
+    const off = (screen.elements.length % 6) * 24;
+    const label = String(piece.label || (piece.kind === 'button' ? 'Button' : 'Label text')).trim().slice(0, 40) || (piece.kind === 'button' ? 'Button' : 'Label text');
+
+    let el;
+    if (piece.kind === 'button') {
+      // Matches UI Maker's own newButton() defaults exactly (see addButton()
+      // in plugins/ui-maker/index.html) - a Jolt-made button looks and
+      // behaves no differently from one placed by hand.
+      el = { id: nextUiMakerId(data.uiMaker), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: label, action: 'script', linkUrl: '', linkNewTab: false, file: '', fn: '', targetScreen: null, scriptPending: false };
+    } else {
+      el = { id: nextUiMakerId(data.uiMaker), kind: 'box', x: 20 + off, y: 20 + off, w: 28, h: 14, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: label };
+    }
+
+    let scripted = false;
+    if (piece.kind === 'button' && piece.action && String(piece.action).trim()) {
+      const scriptLine = String(piece.action).trim().slice(0, 120).replace(/"/g, "'");
+      const scriptResult = await new Promise((resolve) => {
+        openWorldStudioScript(entry, { name: label, code: `print "${scriptLine}"` }, resolve);
+      });
+      if (scriptResult && scriptResult.type === 'scriptOpened') {
+        el.file = scriptResult.file;
+        el.fn = scriptResult.fn;
+        scripted = true;
+      }
+    }
+
+    screen.elements.push(el);
+    await api.writeGameData(state.projectRoot, data);
+    for (const panel of panelTabEls) {
+      if (panel.frame) { try { panel.frame.contentWindow.postMessage({ voltHost: 1, type: 'gameDataUpdated', data }, '*'); } catch { /* panel may be reloading */ } }
+    }
+    reply({ type: 'aiUiPieceApplied', req: m.req, ok: true, kind: piece.kind, label, screenName: screen.name, scripted });
+  } catch (err) {
+    reply({ type: 'aiUiPieceApplied', req: m.req, ok: false, error: err.message || 'Could not add that to the UI.' });
+  }
+}
+
 async function loadPlugins() {
   const plugins = await api.pluginsList();
 
@@ -1284,6 +1361,14 @@ window.addEventListener('message', (ev) => {
       break;
     }
     case 'openScript': openWorldStudioScript(entry, m, reply); break;
+    // Jolt ("allow it to also edit ui maker... safe access to the whole of
+    // volt"): add a single UI Maker piece (box/button) to the project's
+    // shared game-data file, reusing the exact same getGameData/
+    // saveGameData path and gameDataUpdated broadcast any other panel
+    // uses - Jolt gets no filesystem access of its own, just this one
+    // bounded, already-validated bridge call. Only called after the user
+    // explicitly confirms in the chat panel.
+    case 'aiApplyUiPiece': applyAiUiPiece(entry, m, reply); break;
     // A panel (World Studio's model import, a future UI editor's image
     // import) hands over raw bytes it already read with its own file
     // picker; this is the only way those bytes ever become a real file in

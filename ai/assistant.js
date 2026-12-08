@@ -191,6 +191,97 @@ function buildMultiPageUserPrompt({ name, description }) {
   return `Make a 3-page website for "${n}", ${d}: a Home page that welcomes visitors, a Menu page describing what's on offer, and a Checkout page that thanks the customer for ordering. Pick warm, fitting brand colours.`;
 }
 
+// --- UI Maker pieces ---------------------------------------------------
+//
+// "give it safe access to the whole of volt so that it can also do small
+// stuff like creating the ui and coding it" - this lets Jolt add a single
+// UI Maker element (a box/label or a button) to the project's shared
+// game-data file, on the same short-lease principle as everything else:
+// the model only ever supplies a couple of bounded free-text fields
+// (reusing the same shorttext/medtext character-class rules as the site
+// grammars), and every structural/positional field (x, y, size, color,
+// padding, radius...) is filled in by code, copied exactly from UI
+// Maker's own "Add Button"/"Add Box" defaults - so a Jolt-made piece is
+// indistinguishable from one a person placed by hand, never a model
+// invention. The actual read/append/write of the project's game-data file
+// happens in renderer.js (it owns the project root), gated behind an
+// explicit confirm step in the chat panel, exactly like the existing
+// code-insert flow. V1 intentionally covers two kinds only - button and
+// box/label - the ones a text request can unambiguously ask for; prompt/
+// dialogue/tracker pieces can follow the same pattern later.
+function wantsUiPiece(message) {
+  const m = String(message || '').toLowerCase();
+  const hasBuildVerb = /\b(add|make|build|create|put|place|insert|wire)\b/.test(m);
+  const namesUiNoun = /\bbutton\b|\btext box\b|\bui (piece|element)\b|\b(a|an) (label|box)\b|\bhud\b/.test(m);
+  return hasBuildVerb && namesUiNoun;
+}
+
+function classifyUiKind(message) {
+  return /\bbutton\b/.test(String(message || '').toLowerCase()) ? 'button' : 'box';
+}
+
+function buildUiPieceGrammar() {
+  // Always asks for both a label and an action line; for a 'box' piece the
+  // action line is simply unused. One fixed shape, no open loops.
+  return [
+    'root    ::= "label: " shorttext "\\naction: " medtext',
+    "shorttext ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,40} \"\\\"\"",
+    "medtext   ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,140} \"\\\"\"",
+  ].join('\n');
+}
+
+function buildUiPieceSystemPrompt(kind) {
+  const what = kind === 'button' ? 'a single button' : 'a single text label/box';
+  return `You are helping design ${what} for a game or app's UI. Reply with exactly two lines, nothing else:
+label: "..."
+action: "..."
+"label" is the short text shown on the ${kind === 'button' ? 'button' : 'label'} (a few words, title case, no placeholder text). "action" is one short plain-English sentence describing what should happen when ${kind === 'button' ? 'the button is clicked' : 'this is shown'} - if nothing specific is implied, write "Nothing - it's just a label.".`;
+}
+
+function buildUiPieceUserPrompt({ description, kind }) {
+  const d = String(description || '').trim().slice(0, 240) || (kind === 'button' ? 'a button' : 'a text label');
+  return `Request: ${d}`;
+}
+
+function parseUiPieceOutput(raw) {
+  const text = String(raw || '');
+  const label = (text.match(/label:\s*"([^"]*)"/i) || [])[1];
+  const action = (text.match(/action:\s*"([^"]*)"/i) || [])[1];
+  return {
+    label: (label || '').trim() || 'Button',
+    action: (action || '').trim(),
+  };
+}
+
+// A described action only becomes a real script when it clearly asks for
+// one (vs. a plain label/button with no behavior) - otherwise Jolt leaves
+// the button's script slot empty, exactly like UI Maker's own default for
+// a freshly-added button before a person wires it up.
+function actionImpliesScript(action) {
+  const a = String(action || '').trim().toLowerCase();
+  if (!a) return false;
+  return !/^nothing\b|^no action\b|^none\b|^n\/a\b/.test(a);
+}
+
+async function generateUiPiece(runtime, { kind, description, ragExamples }, temperature) {
+  const threads = Math.max(1, Math.min(4, os.cpus().length));
+  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  try {
+    const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
+    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildUiPieceGrammar() });
+    const system = buildUiPieceSystemPrompt(kind) + buildGroundingBlock(ragExamples, null);
+    const raw = await session.prompt(buildUiPieceUserPrompt({ description, kind }), {
+      systemPrompt: system,
+      maxTokens: 150,
+      grammar,
+      temperature,
+    });
+    return parseUiPieceOutput(raw);
+  } finally {
+    await context.dispose();
+  }
+}
+
 // Decides whether a chat message is asking Jolt to produce/insert code
 // (which must go through the grammar) or is a plain question/remark
 // (which gets an ungrammared, bounded text reply - never inserted
@@ -327,6 +418,7 @@ async function generateMultiPageChatCode(runtime, { name, description, ragExampl
 //   { type: 'ask',  text }          - Jolt needs a name before it can build
 //   { type: 'chat', text }          - a plain conversational reply
 //   { type: 'code', text, code }    - a reply plus Volt source to insert
+//   { type: 'ui',   text, piece }   - a UI Maker piece (box/button) to add
 // When Jolt asks "what should I call it?" and the user replies with just
 // a name ("call it The Roasted Bean"), that reply alone has lost the
 // original request's content (the "three pages... coffee... checkout"
@@ -351,6 +443,17 @@ async function chat({ userDataPath, history, message, projectSource }) {
   const modelPath = getModelPath(userDataPath);
   const runtime = await getRuntime(modelPath);
   const projectExcerpt = String(projectSource || '').slice(-PROJECT_EXCERPT_MAX_CHARS);
+
+  if (wantsUiPiece(message) || wantsUiPiece(withPriorContext(history, message))) {
+    const context = withPriorContext(history, message);
+    const kind = classifyUiKind(context);
+    const ragExamples = corpus.retrieveExamples(context, RAG_SNIPPETS_PER_TURN);
+    const { label, action } = await generateUiPiece(runtime, { kind, description: context, ragExamples }, 0.6);
+    const scripted = kind === 'button' && actionImpliesScript(action);
+    const piece = { kind, label, action: scripted ? action : '' };
+    const kindNote = kind === 'button' ? `button ("${label}")${scripted ? ', wired to a small script' : ''}` : `text box ("${label}")`;
+    return { type: 'ui', text: `Here's a ${kindNote} - want me to add it to your UI?`, piece };
+  }
 
   if (classifyIntent(message) === 'code' || classifyIntent(withPriorContext(history, message)) === 'code') {
     const context = withPriorContext(history, message);
@@ -524,5 +627,12 @@ module.exports = {
   extractNameFromMessage,
   buildGroundingBlock,
   buildChatAnswerPrompt,
+  wantsUiPiece,
+  classifyUiKind,
+  buildUiPieceGrammar,
+  buildUiPieceSystemPrompt,
+  buildUiPieceUserPrompt,
+  parseUiPieceOutput,
+  actionImpliesScript,
   chat,
 };
