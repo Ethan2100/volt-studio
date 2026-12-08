@@ -1237,9 +1237,64 @@ window.addEventListener('message', (ev) => {
         .then((result) => reply({ type: 'assetSaved', req: m.req, ...result }))
         .catch((err) => reply({ type: 'assetSaved', req: m.req, ok: false, error: err.message }));
       break;
-    case 'insert':
-      if (code != null) { editor.replaceSelection(code.endsWith('\n') ? code : `${code}\n`); editor.focus(); }
+    case 'insert': {
+      if (code == null) break;
+      const toInsert = code.endsWith('\n') ? code : `${code}\n`;
+      // "Insert into game" must always land in the main game file (the
+      // entry document) - not whichever tab happens to be open in the
+      // editor right now. Adding a button in UI Maker auto-creates and
+      // silently switches to that button's own script file in the
+      // background (see createButtonScript/openWorldStudioScript), so by
+      // the time the user presses "Insert into game" the visible tab is
+      // often that script file, not game.volt. Inserting into `editor`
+      // directly used to paste the generated UI code into whatever tab
+      // was on screen while Run/Compile kept reading the untouched entry
+      // file - so the button looked inserted but never actually worked.
+      const entryCm = state.entryDoc && state.entryDoc.cm;
+      const targetDoc = entryCm || editor.getDoc();
+      const targetIsVisible = editor.getDoc() === targetDoc;
+      // A panel's generated block (the UI Maker is the one that uses this
+      // today) starts and ends with a fixed pair of comment lines. If this
+      // same block was inserted before, replace it in place instead of
+      // pasting another full copy underneath - which used to leave old,
+      // now-stale screens/buttons/wiring sitting alongside the new ones
+      // (still in the page, still clickable, just reflecting whatever they
+      // did before your last edit in the panel).
+      const startLine = toInsert.split('\n', 1)[0];
+      const endLineMatch = /^\/\/ --- end of .+ generated code ---$/m.exec(toInsert);
+      let replaced = false;
+      const current = targetDoc.getValue();
+      if (/^\/\/ --- .+ generated .+ - edit freely from here down ---$/.test(startLine) && endLineMatch) {
+        const endLine = endLineMatch[0];
+        const startIdx = current.indexOf(startLine);
+        const endIdx = startIdx === -1 ? -1 : current.indexOf(endLine, startIdx);
+        if (startIdx !== -1 && endIdx !== -1) {
+          let replaceEnd = endIdx + endLine.length;
+          if (current[replaceEnd] === '\n') replaceEnd += 1; // consume the old block's trailing newline too
+          targetDoc.replaceRange(toInsert, targetDoc.posFromIndex(startIdx), targetDoc.posFromIndex(replaceEnd));
+          replaced = true;
+        }
+      }
+      if (!replaced) {
+        if (targetIsVisible) {
+          targetDoc.replaceSelection(toInsert);
+        } else {
+          // There's no cursor to speak of in a document that isn't on
+          // screen, so append at the end rather than guessing a position.
+          const end = targetDoc.posFromIndex(current.length);
+          const sep = current && !current.endsWith('\n') ? '\n' : '';
+          targetDoc.replaceRange(sep + toInsert, end, end);
+        }
+      }
+      if (!targetIsVisible) {
+        // Bring the main game file into view so the user can actually see
+        // what just got inserted, instead of it landing somewhere unseen.
+        const targetDocObj = state.documents.find((d) => d.cm === targetDoc);
+        if (targetDocObj) activateDocument(targetDocObj);
+      }
+      editor.focus();
       break;
+    }
     case 'replace':   // one undo step in the code editor (Ctrl+Z)
       if (code != null) {
         const doc = state.entryDoc || state.activeDoc;

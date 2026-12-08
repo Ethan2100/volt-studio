@@ -867,6 +867,13 @@ function genCode() {
       }
     }
   }
+  // This end marker lets the host editor find and replace a previous
+  // "Insert into game" of this same block (see renderer.js's 'insert'
+  // handler) instead of pasting another copy underneath it every time you
+  // press the button again - which used to leave old, stale screens and
+  // buttons (wired to whatever they did before your last edit) sitting
+  // in the page alongside the new ones.
+  lines.push('// --- end of UI Maker generated code ---');
   return lines.join('\n') + '\n';
 }
 $('#addBoxBtn').onclick = addBox;
