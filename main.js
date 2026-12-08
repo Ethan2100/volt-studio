@@ -331,6 +331,16 @@ ipcMain.handle('project:importAssetBytes', (e, { root, name, base64 }) => {
   catch (err) { return { ok: false, error: err.message }; }
 });
 
+// UI Maker's "Save & open .html": write the page into the project and,
+// if asked, open that exact file (and only that file) in the default browser.
+ipcMain.handle('project:savePage', async (e, { root, name, content, open }) => {
+  try {
+    const res = projectFiles.writeProjectPage(requireProjectRoot(root), name, content);
+    if (open) { const err = await shell.openPath(res.full); if (err) return { ok: true, file: res.file, openError: err }; }
+    return { ok: true, file: res.file };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+
 ipcMain.handle('file:save', async (e, { filePath, content, saveAs, suggestedName }) => {
   let target = filePath;
   if (!target || saveAs) {

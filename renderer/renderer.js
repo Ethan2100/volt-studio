@@ -1237,6 +1237,13 @@ window.addEventListener('message', (ev) => {
         .then((result) => reply({ type: 'assetSaved', req: m.req, ...result }))
         .catch((err) => reply({ type: 'assetSaved', req: m.req, ok: false, error: err.message }));
       break;
+    case 'savePage':
+      if (!state.projectRoot) { reply({ type: 'pageSaved', req: m.req, ok: false, error: 'Open or save this game in a project folder first.' }); break; }
+      if (!api.savePage) { reply({ type: 'pageSaved', req: m.req, ok: false, error: 'Update Volt Studio to save pages.' }); break; }
+      api.savePage(state.projectRoot, String(m.name || 'index'), String(m.content || ''), !!m.open)
+        .then((result) => { reply({ type: 'pageSaved', req: m.req, ...result }); if (result.ok) refreshProjectTree(); })
+        .catch((err) => reply({ type: 'pageSaved', req: m.req, ok: false, error: err.message }));
+      break;
     case 'insert': {
       if (code == null) break;
       const toInsert = code.endsWith('\n') ? code : `${code}\n`;

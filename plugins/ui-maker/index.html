@@ -64,6 +64,28 @@ header b span{color:var(--accent)}
 .el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .el .ph{color:var(--muted);font-size:11px;pointer-events:none}
 .el.locked{outline:1px dashed rgba(134,149,171,.45);outline-offset:-1px}
+#screenBox[hidden]{display:none}
+details.pgroup{border-top:1px solid var(--line);margin:4px 0 0;padding:2px 0}
+details.pgroup>summary{cursor:pointer;list-style:none;font-size:11px;font-weight:600;color:var(--muted);padding:7px 0;display:flex;align-items:center;gap:6px;user-select:none}
+details.pgroup>summary::-webkit-details-marker{display:none}
+details.pgroup>summary::before{content:'▸';font-size:10px;transition:transform .12s}
+details.pgroup[open]>summary::before{transform:rotate(90deg)}
+details.pgroup>summary:hover{color:var(--text)}
+.gdot{color:var(--accent);font-size:8px;margin-left:2px}
+#presetsSection.folded .presets{display:none}
+h3.foldable{cursor:pointer}
+@media (max-width: 1000px){
+  header>b{display:none}
+  .toolbar{gap:4px}
+  .toolbar button,.modeSwitch button{padding:4px 8px}
+}
+.screenFields{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px}
+.screenFields label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin:0}
+.screenFields select{flex:1;min-width:0}
+.screenFields input[type=checkbox]{width:auto;flex:none;margin:0}
+.screenFields .row{display:flex;gap:6px;align-items:center}
+#btnPlayTr{flex:none}
+.sectionNote{margin-left:auto;font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .anchorGrid{display:grid;grid-template-columns:repeat(3,30px);gap:3px}
 .anchorGrid button{padding:3px 0;font-size:12px;line-height:1.2}
 .anchorGrid button.on{background:var(--accent);border-color:var(--accent);color:#1b1600}
@@ -116,14 +138,14 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
 .sectionIcon{color:var(--accent2);font-size:11px;opacity:.9}
 .sectionAction{margin-left:auto;font-size:10.5px;letter-spacing:0;text-transform:none;padding:3px 8px;color:var(--text)}
 .paneSection{flex:none;display:flex;flex-direction:column}
-.layers{flex:none;max-height:28%;overflow:auto;border-bottom:1px solid var(--line)}
+.layers{flex:none;max-height:min(220px,32vh);overflow:auto;border-bottom:1px solid var(--line)}
 .layerRow{display:flex;align-items:center;gap:6px;padding:6px 10px;cursor:pointer;border-bottom:1px solid #1a2130}
 .layerRow:hover{background:#1a2232}
 .layerRow.sel{background:rgba(255,210,63,.1);color:var(--accent)}
 .licon{width:14px;text-align:center;color:var(--muted);flex:none}
 .lname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .ltiny{padding:1px 5px;font-size:10px;border-radius:4px;flex:none}
-.presets{flex:none;max-height:22%;overflow:auto}
+.presets{flex:none;max-height:min(150px,22vh);overflow:auto}
 .presetRow{display:flex;align-items:center;gap:7px;padding:6px 10px;cursor:pointer;border-bottom:1px solid #1a2130}
 .presetRow:hover{background:#1a2232}
 .pswatch{width:16px;height:16px;border-radius:4px;flex:none;border:1px solid var(--line);background:#7db8ff}
@@ -170,13 +192,13 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
         <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
         <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
       </div>
-      <label>Size <select id="preset"></select></label>
-      <label title="Whether this screen is shown the moment the game starts - turn off for menus, pause overlays or popups opened later by a button or script"><input type="checkbox" id="chkVisibleStart"> Visible at start</label>
+      <label id="lblPreset">Size <select id="preset"></select></label>
+      <label id="lblVisibleStart" title="Whether this screen is shown the moment the game starts - turn off for menus, pause overlays or popups opened later by a button or script"><input type="checkbox" id="chkVisibleStart"> Visible at start</label>
       <button id="btnWide" title="More room to work with">⬌ Wide panel</button>
       <span class="spacer"></span>
       <div class="toolGroup">
         <button id="btnCopy" title="Copy plain JavaScript that builds this UI - paste it into a &lt;script&gt; tag on any HTML page">Copy code</button>
-        <button id="btnCopyHtml" class="webOnly" title="Copy a complete, ready-to-save index.html page containing this UI">Copy HTML page</button>
+        <button id="btnCopyHtml" class="webOnly" title="Save this UI as a complete .html page in your project folder and open it in your browser (Chrome, Edge...). Shift-click to copy the page to the clipboard instead">Save &amp; open .html</button>
         <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
       </div>
     </div>
@@ -208,6 +230,23 @@ const PRESETS_WEB = [
   { label: 'Tablet 768×1024', w: 768, h: 1024 },
   { label: 'Mobile 390×844', w: 390, h: 844 },
 ];
+// Screen transitions: how a screen appears/disappears when it's shown or
+// hidden (by a button, a script calling voltShowScreen/voltHideScreen/
+// voltToggleScreen, or at start for a screen that's visible at start).
+// Web Animations API keyframes, so they need no injected CSS and work the
+// same in Volt Studio, a game, or a plain .html file opened in any browser.
+// Visitors who ask their OS for reduced motion get an instant switch.
+const SCREEN_TRANSITIONS = {
+  fade: { label: 'Fade', ms: 250, from: { opacity: 0 }, to: { opacity: 1 } },
+  'slide-up': { label: 'Slide up', ms: 350, from: { opacity: 0, transform: 'translateY(40px)' }, to: { opacity: 1, transform: 'none' } },
+  'slide-down': { label: 'Slide down', ms: 350, from: { opacity: 0, transform: 'translateY(-40px)' }, to: { opacity: 1, transform: 'none' } },
+  'slide-left': { label: 'Slide in from the right', ms: 350, from: { opacity: 0, transform: 'translateX(60px)' }, to: { opacity: 1, transform: 'none' } },
+  'slide-right': { label: 'Slide in from the left', ms: 350, from: { opacity: 0, transform: 'translateX(-60px)' }, to: { opacity: 1, transform: 'none' } },
+  zoom: { label: 'Zoom', ms: 300, from: { opacity: 0, transform: 'scale(.92)' }, to: { opacity: 1, transform: 'none' } },
+  pop: { label: 'Pop (bouncy)', ms: 420, ease: 'cubic-bezier(.34,1.56,.64,1)', from: { opacity: 0, transform: 'scale(.6)' }, to: { opacity: 1, transform: 'none' } },
+  blur: { label: 'Blur in', ms: 350, from: { opacity: 0, filter: 'blur(12px)' }, to: { opacity: 1, filter: 'blur(0)' } },
+  wipe: { label: 'Wipe', ms: 450, from: { clipPath: 'inset(0 100% 0 0)' }, to: { clipPath: 'inset(0 0 0 0)' } },
+};
 function presetsFor() { return doc.target === 'website' ? PRESETS_WEB : PRESETS_GAME; }
 
 let nextId = 1;
@@ -309,11 +348,12 @@ function persist() {
       const data = (m && m.data && m.data.schema === 'volt-game-project') ? m.data : { schema: 'volt-game-project', version: 1 };
       data.uiMaker = {
         activeScreenId: doc.activeScreenId,
-        screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, elements: s.elements.map(stripRuntime) })),
+        screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, transition: s.transition || '', elements: s.elements.map(stripRuntime) })),
         presets: doc.presets.map((p) => ({ id: p.id, name: p.name, el: stripRuntime(p.el) })),
         target: doc.target,
         pageTitle: doc.pageTitle || '',
         pageDescription: doc.pageDescription || '',
+        pageFile: doc.pageFile || '',
       };
       const req2 = host.req++;
       host.waiting.set(req2, () => {});
@@ -329,6 +369,7 @@ window.addEventListener('message', (e) => {
   if (m.type === 'gameData' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'gameDataSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); if (!m.ok) toast('Could not save the UI layout: ' + (m.error || 'unknown error'), true); else cb(m); }
   if (m.type === 'gameDataUpdated' && m.data && m.data.uiMaker) hydrate({ data: m.data });
+  if (m.type === 'pageSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'assetSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'scriptOpened' && host.waiting.has('script:' + m.objectId)) { const cb = host.waiting.get('script:' + m.objectId); host.waiting.delete('script:' + m.objectId); cb(m); }
   if (m.type === 'scriptOpenFailed') toast(m.message || 'Could not create the script file.', true);
@@ -342,6 +383,7 @@ function hydrate(m) {
     doc.screens = saved.screens.map((s) => ({
       id: s.id, name: s.name || 'Screen', canvasW: s.canvasW || 1280, canvasH: s.canvasH || 720,
       visibleAtStart: s.visibleAtStart !== false, elements: Array.isArray(s.elements) ? s.elements : [],
+      ...(SCREEN_TRANSITIONS[s.transition] ? { transition: s.transition } : {}),
     }));
     setActiveScreen(doc.screens.some((s) => s.id === saved.activeScreenId) ? saved.activeScreenId : doc.screens[0].id);
   } else if (saved && Array.isArray(saved.elements)) {
@@ -352,6 +394,7 @@ function hydrate(m) {
   doc.target = (saved && saved.target === 'website') ? 'website' : 'game';
   doc.pageTitle = (saved && saved.pageTitle) || '';
   doc.pageDescription = (saved && saved.pageDescription) || '';
+  doc.pageFile = (saved && saved.pageFile) || '';
   applyMode();
   doc.presets = (saved && Array.isArray(saved.presets)) ? saved.presets.map((p) => ({ id: p.id, name: p.name || 'Preset', el: p.el })) : [];
   // Recompute the id counter across every screen, every element and every
@@ -419,7 +462,19 @@ function deleteScreen(id) {
   sel = new Set();
   commit(); renderScreenTabs(); renderAll(); persist();
 }
-function syncVisibleCheckbox() { const c = $('#chkVisibleStart'); if (c) c.checked = !!ui.visibleAtStart; }
+function syncVisibleCheckbox() {
+  const c = $('#chkVisibleStart'); if (c) c.checked = !!ui.visibleAtStart;
+  const t = $('#selTransition'); if (t) t.value = SCREEN_TRANSITIONS[ui.transition] ? ui.transition : '';
+  const n = $('#screenBoxName'); if (n) n.textContent = ui.name || '';
+  const b = $('#btnPlayTr'); if (b) b.disabled = !SCREEN_TRANSITIONS[ui.transition];
+}
+// Plays the active screen's transition on the stage: out, then back in.
+function playTransitionPreview() {
+  const t = SCREEN_TRANSITIONS[ui.transition]; const st = $('#stage');
+  if (!t || !st || !st.animate) return;
+  const out = st.animate([t.to, t.from], { duration: t.ms * 0.8, easing: 'ease-in', fill: 'forwards' });
+  out.onfinish = () => { out.cancel(); st.animate([t.from, t.to], { duration: t.ms, easing: t.ease || 'cubic-bezier(.2,.8,.2,1)' }); };
+}
 $('#chkVisibleStart').addEventListener('change', () => { ui.visibleAtStart = $('#chkVisibleStart').checked; commit(); renderScreenTabs(); persist(); });
 
 // ---------------------------------------------------------------------
@@ -986,7 +1041,10 @@ function startRenamePreset(row, id) {
   });
   inp.addEventListener('click', (e) => e.stopPropagation());
 }
+let presetsFoldTouched = false;
 function renderPresets() {
+  const ps = $('#presetsSection');
+  if (ps) { if (!presetsFoldTouched) ps.classList.toggle('folded', !doc.presets.length); const c = $('#presetsCount'); if (c) c.textContent = doc.presets.length ? String(doc.presets.length) : ''; }
   const box = $('#presetsBox'); if (!box) return;
   const canSave = sel.size === 1;
   const saveBtn = $('#btnSavePreset');
@@ -1007,6 +1065,17 @@ function unitRow(label, el, axis, dim) {
 }
 const swatchField = (label, f, val, ph) => `<div class="field"><label>${label}</label><div class="swatch"><input type="color" data-f="${f}Swatch" value="${/^#[0-9a-f]{6}$/i.test(val || '') ? val : '#000000'}"><input type="text" data-f="${f}" value="${esc(val || '')}" placeholder="${ph}"></div></div>`;
 const selectField = (label, f, val, opts) => `<div class="field"><label>${label}</label><select data-f8="${f}">${opts.map(([v, t]) => `<option value="${v}"${(val || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
+// Collapsible groups keep the properties panel short: everyday fields stay
+// in view, the rest folds away. A dot on a closed group means something in
+// it is set. Open/closed is remembered per group (per viewer).
+const PGROUP_DEFAULT = { arrange: true };
+let pgroupOpen = {};
+try { pgroupOpen = JSON.parse(localStorage.getItem('voltUiMaker.groups') || '{}') || {}; } catch (e) { pgroupOpen = {}; }
+function gOpen(key, title, changed) {
+  const open = key in pgroupOpen ? pgroupOpen[key] : !!PGROUP_DEFAULT[key];
+  return `<details class="pgroup" data-g="${key}"${open ? ' open' : ''}><summary>${title}${changed ? '<span class="gdot" title="Something in here is set">●</span>' : ''}</summary>`;
+}
+const gClose = '</details>';
 function textStyleFields(e) {
   let h = selectField('Font', 'fontFamily', e.fontFamily, [['', 'Default (page font)'], ['sans', 'Sans-serif (system)'], ['serif', 'Serif'], ['mono', 'Monospace'], ['rounded', 'Rounded'], ['display', 'Display / heavy'], ['custom', 'Custom font name…']]);
   if (e.fontFamily === 'custom') h += `<div class="field"><label>Font name (installed or loaded by the page)</label><input type="text" data-f="fontCustom" value="${esc(e.fontCustom || '')}" placeholder="e.g. Press Start 2P"></div>`;
@@ -1020,12 +1089,14 @@ function textStyleFields(e) {
 }
 function renderProps() {
   const box = $('#detailBox'); const ids = [...sel];
+  const sb = $('#screenBox'); if (sb) sb.hidden = ids.length > 0;
   if (!ids.length) {
     let h = '<div class="hint">Click "Box", "Button", "Shape", "Image" or "Video" above to add a piece, then click it on the stage (or in the Layers list) to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize.<br><br><b>Shortcuts:</b> arrows nudge (Shift = 10px) · Ctrl+D duplicate · Ctrl+C / Ctrl+V copy and paste (also onto another screen) · Ctrl+A select all · Esc deselect · Delete removes · Ctrl+Z / Ctrl+Y undo and redo.</div>';
     if (doc.target === 'website') {
       h += `<h3>Page</h3><div class="field"><label>Page title (browser tab & search results)</label><input type="text" data-doc="pageTitle" value="${esc(doc.pageTitle || '')}" placeholder="${esc((doc.screens[0] && doc.screens[0].name) || 'Page')}"></div>`;
       h += `<div class="field"><label>Description (shown by search engines)</label><textarea data-doc="pageDescription" rows="2">${esc(doc.pageDescription || '')}</textarea></div>`;
-      h += '<div class="hint">Used by "Copy HTML page".</div>';
+      h += `<div class="field"><label>Page file name</label><input type="text" data-doc="pageFile" value="${esc(doc.pageFile || '')}" placeholder="index"></div>`;
+      h += '<div class="hint">Used by "Save &amp; open .html", which writes <i>name</i>.html into your project folder.</div>';
     }
     box.innerHTML = h;
     box.querySelectorAll('[data-doc]').forEach((inp) => inp.addEventListener('input', () => { doc[inp.dataset.doc] = inp.value; persist(); }));
@@ -1036,6 +1107,7 @@ function renderProps() {
   const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
   let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind.charAt(0).toUpperCase() + one.kind.slice(1)}</h3>`;
   if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
+  h += gOpen('pin', 'Pin to screen edges', els.some((e) => (e.anchor && e.anchor !== 'tl') || e.sizeMode || e.keepAspect));
   {
     const a0 = ANCHORS.includes(els[0].anchor) ? els[0].anchor : 'tl';
     const glyph = { tl: '↖', t: '↑', tr: '↗', l: '←', c: '•', r: '→', bl: '↙', b: '↓', br: '↘' };
@@ -1043,6 +1115,7 @@ function renderProps() {
     h += selectField('Size on other screens', 'sizeMode', els[0].sizeMode, [['', 'Scale with the screen'], ['fixed', 'Keep this pixel size']]);
     if (els[0].sizeMode !== 'fixed') h += `<div class="field"><label><input type="checkbox" data-fchk="keepAspect" ${els[0].keepAspect ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Keep proportions (circles stay round)</label></div>`;
   }
+  h += gClose + gOpen('arrange', 'Arrange');
   if (one) h += `<div class="field"><label>Layer order</label><div class="row"><button type="button" data-lact="back" title="Send to back">⤓ Back</button><button type="button" data-lact="down" title="Move back one">↓</button><button type="button" data-lact="up" title="Move forward one">↑</button><button type="button" data-lact="front" title="Bring to front">⤒ Front</button></div></div>`;
   // Align always works (against the canvas with one thing selected,
   // against the selection's own bounding box with several); distribute
@@ -1056,6 +1129,7 @@ function renderProps() {
   if (els.length >= 2 || els.some((e) => e.groupId != null)) {
     h += `<div class="field"><label>Group</label><div class="row">${els.length >= 2 ? '<button type="button" data-act="groupSel">Group</button>' : ''}${els.some((e) => e.groupId != null) ? '<button type="button" data-act="ungroupSel">Ungroup</button>' : ''}</div></div>`;
   }
+  h += gClose;
   if (one && one.kind === 'shape') {
     const shapeType = one.shapeType || 'rectangle';
     h += `<div class="field"><label>Shape</label><select data-f5="shapeType">
@@ -1141,7 +1215,7 @@ function renderProps() {
     h += `<div class="field"><label>Text colour</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
     h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
     h += `<div class="field"><label>Padding (px)</label><input type="number" min="0" max="200" data-f="padding" value="${els[0].padding || 0}"></div>`;
-    h += textStyleFields(els.find((e) => !isMedia(e)));
+    { const te = els.find((e) => !isMedia(e)); h += gOpen('text', 'More text style', !!(te.fontFamily || te.fontWeight || te.italic || te.textAlign || te.lineHeight || te.letterSpacing || te.outlineWidth || te.textShadow)) + textStyleFields(te) + gClose; }
     h += `<div class="field"><label>Border</label><div class="row"><input type="number" min="0" max="40" data-f="borderWidth" value="${els[0].borderWidth || 0}" placeholder="0" style="max-width:68px"><div class="swatch" style="flex:1"><input type="color" data-f="borderColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].borderColor || '') ? els[0].borderColor : '#000000'}"><input type="text" data-f="borderColor" value="${esc(els[0].borderColor || '')}" placeholder="#000000"></div></div></div>`;
   }
   // A clip-path shape (anything but a plain rectangle) ignores border-radius
@@ -1152,6 +1226,7 @@ function renderProps() {
   // Appearance: opacity, rotation, blur and a drop shadow - these work the
   // same way on every kind, Image and Video included, so unlike background/
   // border they're not gated behind `!isMedia`.
+  h += gOpen('fx', 'Effects & animation', els.some((e) => (e.opacity != null && e.opacity !== 100) || e.rotation || e.blur || (e.shadow && e.shadow !== 'none') || (e.anim && e.anim !== 'none')));
   h += `<div class="field"><label>Opacity (%)</label><input type="number" min="0" max="100" data-f="opacity" value="${els[0].opacity == null ? 100 : els[0].opacity}"></div>`;
   h += `<div class="field"><label>Rotation (deg)</label><input type="number" min="-180" max="180" data-f="rotation" value="${els[0].rotation || 0}"></div>`;
   h += `<div class="field"><label>Blur (px)</label><input type="number" min="0" max="40" data-f="blur" value="${els[0].blur || 0}"></div>`;
@@ -1181,6 +1256,7 @@ function renderProps() {
       <option value="scroll"${trig === 'scroll' ? ' selected' : ''}>Once, when scrolled into view</option>
     </select></div>`;
   }
+  h += gClose;
   if (one && one.kind === 'button') {
     const action = one.action || 'script';
     h += `<div class="field"><label>On click</label><select data-f2="action">
@@ -1234,9 +1310,11 @@ function renderProps() {
     }
   }
   if (one && one.kind === 'button') {
+    h += gOpen('hover', 'Hover &amp; press', !!(one.hoverBg || one.hoverColor || one.pressEffect));
     h += swatchField('Hover background (optional)', 'hoverBg', one.hoverBg, 'unchanged');
     h += swatchField('Hover text colour (optional)', 'hoverColor', one.hoverColor, 'unchanged');
     h += `<div class="field"><label><input type="checkbox" data-fchk="pressEffect" ${one.pressEffect ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Press-down effect when clicked</label></div>`;
+    h += gClose;
   }
   if (one && one.kind === 'image') {
     const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
@@ -1260,16 +1338,38 @@ function renderProps() {
     h += `<div class="field"><div class="scriptbox">${!muted && one.videoAutoplay !== false ? 'Browsers block sound on autoplay until the player clicks or presses a key - the video starts muted if so and unmutes on the first click/key. ' : ''}The editor preview is always muted.</div></div>`;
   }
   if (one) {
+    h += gOpen('a11y', 'Accessibility &amp; tooltip', !!(one.tag || one.tooltip || one.alt || one.ariaLabel));
     if (one.kind === 'box' && (doc.target === 'website' || one.tag)) h += selectField('Text role (for search engines & screen readers)', 'tag', one.tag, [['', 'Plain text'], ['h1', 'Heading 1 (page title)'], ['h2', 'Heading 2'], ['h3', 'Heading 3'], ['p', 'Paragraph']]);
     h += `<div class="field"><label>Tooltip (shown on hover, optional)</label><input type="text" data-f="tooltip" value="${esc(one.tooltip || '')}"></div>`;
     if (one.kind === 'image' || one.kind === 'video') h += `<div class="field"><label>Description (alt text, for screen readers)</label><input type="text" data-f="alt" value="${esc(one.alt || '')}" placeholder="What the ${one.kind} shows"></div>`;
     else if (one.kind === 'button' || one.kind === 'shape') h += `<div class="field"><label>Accessible label (optional - for icon-only pieces)</label><input type="text" data-f="ariaLabel" value="${esc(one.ariaLabel || '')}"></div>`;
+    h += gClose;
   }
   h += `<div class="field"><label><input type="checkbox" data-fchk="locked" ${els.every((e) => e.locked) ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Locked (can't be dragged or picked on the stage)</label></div>`;
   h += `<div class="field"><button type="button" class="danger" data-act="deleteSel" style="width:100%">Delete${els.length > 1 ? ' selected' : ''}</button></div>`;
   box.innerHTML = h;
+  box.querySelectorAll('details.pgroup').forEach((d) => d.addEventListener('toggle', () => {
+    pgroupOpen[d.dataset.g] = d.open;
+    try { localStorage.setItem('voltUiMaker.groups', JSON.stringify(pgroupOpen)); } catch (e) { /* storage blocked - just don't remember */ }
+  }));
   wireProps(els, one);
 }
+// Show/hide with the screen's transition (data-tr on its container). TRJSON is
+// replaced with only the transitions this UI uses.
+const SCREEN_TR_RUNTIME = `window.__voltUiTr = window.__voltUiTr || TRJSON;
+function __voltUiShowHide(e, show) {
+  if (!e) return;
+  var t = window.__voltUiTr[e.getAttribute('data-tr')];
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (e.__voltTrAnim) { e.__voltTrAnim.onfinish = null; e.__voltTrAnim.cancel(); e.__voltTrAnim = null; }
+  e.__voltShown = show;
+  if (!t || reduce || !e.animate) { e.style.display = show ? '' : 'none'; return; }
+  e.style.display = '';
+  var a = e.animate(show ? [t.from, t.to] : [t.to, t.from], { duration: show ? t.ms : Math.round(t.ms * 0.8), easing: show ? (t.ease || 'cubic-bezier(.2,.8,.2,1)') : 'ease-in', fill: show ? 'none' : 'forwards' });
+  e.__voltTrAnim = a;
+  a.onfinish = function () { e.__voltTrAnim = null; if (!show) { e.style.display = 'none'; a.cancel(); } };
+}
+function __voltUiIsShown(e) { return e.__voltShown != null ? e.__voltShown : e.style.display !== 'none'; }`;
 const DIALOGUE_RUNTIME = `function voltShowDialogue(n, text, speaker) {
   var e = __voltUiEl(n); if (!e) return Promise.resolve();
   if (e.__voltDlgEnd) e.__voltDlgEnd();
@@ -1789,12 +1889,17 @@ function genVoltLines() {
   const stateCss = doc.screens.map((sc) => sc.elements.map((el) => stateCssFor(el, '#ui_el_' + el.id)).join('')).join('');
   if (stateCss) lines.push(`# (() => { let st = document.getElementById('volt-ui-state-style'); if (!st) { st = document.createElement('style'); st.id = 'volt-ui-state-style'; document.head.appendChild(st); } st.textContent = ${jstr(stateCss)}; })();`);
   if (anyAnim) lines.push(`# (() => { if (!document.getElementById('volt-ui-anim-style')) { const st = document.createElement('style'); st.id = 'volt-ui-anim-style'; st.textContent = ${jstr(ANIM_CSS)}; document.head.appendChild(st); } })();`);
+  const anyTr = doc.screens.some((sc) => SCREEN_TRANSITIONS[sc.transition]);
   if (multi) {
     lines.push('# window.__voltUiNameToId = window.__voltUiNameToId || {};');
     lines.push("# function __voltUiScreenEl(n) { var id = window.__voltUiNameToId[n]; return id != null ? document.getElementById('ui_screen_' + id) : null; }");
-    lines.push("# function voltShowScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = ''; }");
-    lines.push("# function voltHideScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = 'none'; }");
-    lines.push("# function voltToggleScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = (e.style.display === 'none' ? '' : 'none'); }");
+    lines.push("# function voltShowScreen(n) { __voltUiShowHide(__voltUiScreenEl(n), true); }");
+    lines.push("# function voltHideScreen(n) { __voltUiShowHide(__voltUiScreenEl(n), false); }");
+    lines.push("# function voltToggleScreen(n) { var e = __voltUiScreenEl(n); if (e) __voltUiShowHide(e, !__voltUiIsShown(e)); }");
+  }
+  if (multi || anyTr) {
+    const used = {}; for (const sc of doc.screens) if (SCREEN_TRANSITIONS[sc.transition]) { const { label, ...rest } = SCREEN_TRANSITIONS[sc.transition]; used[sc.transition] = rest; }
+    for (const l of SCREEN_TR_RUNTIME.replace('TRJSON', JSON.stringify(used)).split('\n')) lines.push('# ' + l);
   }
   // Interaction prompts, dialogue/toast boxes and HUD trackers are all
   // named pieces (see addPrompt/addDialogue/addTracker above) meant to be
@@ -1835,7 +1940,8 @@ function genVoltLines() {
     for (const l of NAV_RUNTIME.split('\n')) lines.push('# ' + l);
   }
   for (const s of doc.screens) {
-    const container = multi || !game;
+    const tr = SCREEN_TRANSITIONS[s.transition] ? s.transition : '';
+    const container = multi || !game || !!tr;
     const target = container ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : root;
     if (multi) lines.push(`# window.__voltUiNameToId[${jstr(s.name)}] = ${s.id};`);
     if (container) {
@@ -1843,7 +1949,8 @@ function genVoltLines() {
       const css = game ? `position:absolute;inset:0;display:${shown};pointer-events:${s.visibleAtStart ? 'none' : 'auto'}`
         : s.visibleAtStart ? `position:relative;width:100%;max-width:${s.canvasW}px;margin:0 auto;aspect-ratio:${s.canvasW} / ${s.canvasH};display:block`
         : 'position:fixed;inset:0;z-index:1000;display:none';
-      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}'; ${root}.appendChild(e); })();`);
+      const trAttr = tr ? ` e.setAttribute('data-tr', '${tr}');` : '';
+      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}';${trAttr} ${root}.appendChild(e); })();`);
     }
     for (const el of s.elements) {
       const style = styleFor(el, s);
@@ -1924,6 +2031,8 @@ function genVoltLines() {
   // press the button again - which used to leave old, stale screens and
   // buttons (wired to whatever they did before your last edit) sitting
   // in the page alongside the new ones.
+  // A screen that's visible at start plays its transition in once it's built.
+  for (const sc of doc.screens) if (sc.visibleAtStart && SCREEN_TRANSITIONS[sc.transition]) lines.push(`# __voltUiShowHide(document.getElementById('ui_screen_${sc.id}'), true);`);
   lines.push('// --- end of UI Maker generated code ---');
   return lines;
 }
@@ -1944,7 +2053,10 @@ function toPlainJs(lines) {
     if (vid) return `const ${vid[1]} = (() => { const v = document.createElement('video'); v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.src = ${jstr(vid[2])}; v.load(); return v; })();`;
     const img = /^image (\w+) = "(.*)"$/.exec(line);
     if (img) return `const ${img[1]} = (() => { const im = new Image(); im.src = ${jstr(img[2])}; return im; })();`;
-    if (line.startsWith('# ')) return line.slice(2);
+    // A "Run a script" button calls a Volt script function that only exists
+    // inside the Volt game - in a plain page (a .html opened in Chrome) it
+    // would throw a ReferenceError on click. Call it only if it's defined.
+    if (line.startsWith('# ')) return line.slice(2).replace(/if \(!__stopped\) (\w+)\(\)\.catch\(__error\);/g, (m, fn) => `if (typeof ${fn} === 'function') Promise.resolve().then(${fn}).catch(console.error); else console.warn(${jstr('This button runs the Volt script function "')} + ${jstr(fn)} + ${jstr('", which only exists inside the Volt game.')});`);
     if (line === '#') return '';
     return line;
   });
@@ -1957,7 +2069,7 @@ function genHtmlPage() {
   const js = genPlainCode(); if (!js) return '';
   const title = doc.pageTitle || (doc.screens[0] && doc.screens[0].name) || 'Page';
   const desc = doc.pageDescription ? `<meta name="description" content="${esc(doc.pageDescription)}">\n` : '';
-  return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+  return '<!doctype html>\n<!-- made with Volt UI Maker -->\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
     + desc + `<title>${esc(title)}</title>\n<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>\n</head>\n<body>\n<script>\n`
     + js.replace(/<\/script/gi, '<\\/script') + '<' + '/script>\n</body>\n</html>\n'; // split so this file's own <script> block isn't closed early
 }
@@ -2016,14 +2128,42 @@ $('#btnCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(code); toast('Plain JavaScript copied - paste it into a <script> tag on any HTML page and it works there too.'); }
   catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
 };
-$('#props').innerHTML = '<div class="paneSection"><h3><span class="sectionIcon">&#9636;</span>Layers</h3><div class="layers" id="layersBox"></div></div>'
-  + '<div class="paneSection"><h3><span class="sectionIcon">&#10022;</span>Presets<button type="button" id="btnSavePreset" class="sectionAction">+ Save look</button></h3><div class="presets" id="presetsBox"></div></div>'
+$('#props').innerHTML = '<div class="paneSection" id="screenBox"><h3><span class="sectionIcon">&#9634;</span>Screen<span class="sectionNote" id="screenBoxName"></span></h3><div class="screenFields" id="screenFields"></div></div>'
+  + '<div class="paneSection"><h3><span class="sectionIcon">&#9636;</span>Layers</h3><div class="layers" id="layersBox"></div></div>'
+  + '<div class="paneSection" id="presetsSection"><h3 class="foldable" id="presetsHead" title="Show or hide saved looks"><span class="sectionIcon">&#10022;</span>Presets<span class="sectionNote" id="presetsCount"></span><button type="button" id="btnSavePreset" class="sectionAction">+ Save look</button></h3><div class="presets" id="presetsBox"></div></div>'
   + '<div class="detail" id="detailBox"></div>';
+// Presets fold away when there are none (and whenever you fold them).
+$('#presetsHead').addEventListener('click', (e) => { if (e.target.closest('button')) return; $('#presetsSection').classList.toggle('folded'); presetsFoldTouched = true; });
 $('#btnSavePreset').onclick = saveSelectionAsPreset;
-$('#btnCopyHtml').onclick = async () => {
+// The per-screen settings used to sit in the toolbar; they now live in this
+// Screen section (shown when nothing is selected, like a frame's settings
+// in Figma) so the toolbar only holds tools. The existing controls are
+// moved, not rebuilt, so their listeners stay attached.
+{
+  const sf = $('#screenFields');
+  sf.appendChild($('#lblPreset')); sf.appendChild($('#lblVisibleStart'));
+  const tr = document.createElement('div'); tr.className = 'row'; tr.id = 'trRow';
+  tr.innerHTML = '<label style="flex:1">Transition <select id="selTransition" title="How this screen appears and disappears when it is shown or hidden - and when the game/page starts, if it is visible at start"><option value="">None (instant)</option>'
+    + Object.entries(SCREEN_TRANSITIONS).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('') + '</select></label>'
+    + '<button type="button" id="btnPlayTr" title="Preview the transition on the stage">▶ Preview</button>';
+  sf.appendChild(tr);
+  $('#selTransition').addEventListener('change', () => { if ($('#selTransition').value) ui.transition = $('#selTransition').value; else delete ui.transition; commit(); persist(); playTransitionPreview(); });
+  $('#btnPlayTr').onclick = playTransitionPreview;
+}
+$('#btnCopyHtml').onclick = async (ev) => {
   const page = genHtmlPage(); if (!page) { toast('Add a box, button, shape, image or video first.', true); return; }
-  try { await navigator.clipboard.writeText(page); toast('Full HTML page copied - save it as index.html in your project folder (so Assets/... files load) and open it in a browser.'); }
-  catch (e) { toast('Could not copy automatically.', true); }
+  const copy = async (why) => {
+    try { await navigator.clipboard.writeText(page); toast((why ? why + ' ' : '') + 'Full HTML page copied - save it as a .html file in your project folder (so Assets/... files load) and open it in a browser.'); }
+    catch (e) { toast('Could not copy automatically.', true); }
+  };
+  if (ev && ev.shiftKey) { copy(); return; }
+  if (!hostReady || !projectOpen) { copy('No project folder is open, so nothing was saved.'); return; }
+  const req = host.req++;
+  host.waiting.set(req, (res) => {
+    if (res && res.ok) toast(`Saved ${res.file} in your project${res.openError ? ' - open it from the project folder (' + res.openError + ')' : ' and opened it in your browser'}.`);
+    else toast((res && res.error) || 'Could not save the page.', true);
+  });
+  toHost('savePage', { req, name: doc.pageFile || 'index', content: page, open: true });
 };
 applyMode(); renderScreenTabs(); renderAll();
 commit(); // seed an initial undo baseline even before any project data arrives
