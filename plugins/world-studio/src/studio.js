@@ -583,6 +583,10 @@ function boundsOf(o) {   // [w, h, d] in metres, plus a y offset, for the select
 function buildNode(o) {
   let n;
   const material = () => {
+    // A shader3d preset previews with the very same GPU shader the game uses (inlined from
+    // lib/volt3d.js by build.js), so what you see here is what plays.
+    const sh = o.shader && typeof __SHADERS3 !== 'undefined' ? __SHADERS3[o.shader] : null;
+    if (sh) return __shMat3(sh, o.shaderColor || sh.color || hex6(o.color));
     const m = new THREE.MeshStandardMaterial({ color: hex6(o.color), map: grime(), roughness: 0.92, metalness: 0.04 });
     if (o.glow) { m.emissive.set(hex6(o.glow)); m.emissiveIntensity = 1.4; }
     if (o.shine) { m.roughness = clamp(o.rough, 0, 100) / 100; m.metalness = clamp(o.metal, 0, 100) / 100; if (o.metal > 5) { m.envMap = env(); m.envMapIntensity = 1; } }
@@ -1843,6 +1847,8 @@ function objForm(o) {
   if (o.kind === 'cyl') h += '<div class="sec">Size (cm)</div>' + fNum('r', 'Radius', o.r, { min: 1 }) + fNum('h', 'Height', o.h, { min: 1 });
   if (o.kind === 'block' || o.kind === 'ball' || o.kind === 'cyl') {
     h += '<div class="sec">Look</div>' + fColor('color', 'Colour', o.color);
+    h += fSelect('shader', 'Shader', o.shader || '', [['', 'None (normal surface)'], ['water', 'Water (waves)'], ['lava', 'Lava'], ['hologram', 'Hologram'], ['forcefield', 'Force field'], ['dissolve', 'Dissolve (loops)'], ['plasma', 'Plasma'], ['glass', 'Glass']]);
+    if (o.shader) h += fColor('shaderColor', 'Shader colour', o.shaderColor || (typeof __SHADERS3 !== 'undefined' && __SHADERS3[o.shader] && __SHADERS3[o.shader].color) || o.color) + '<div class="note">An animated GPU shader - it replaces the colour, glow and shine above while it is on.</div>';
     h += '<div class="sec">Game</div>' + fCheck('solid', 'Solid', o.solid) +
       '<div class="note">Solid things stop the player - and the player can stand on top of them, or walk under them if they are high enough.</div>';
     let adv = fCheck('visible', 'Visible', o.visible) + fCheck('glowOn', 'Glows in the dark', !!o.glow);
@@ -2159,6 +2165,7 @@ function setObjProp(k, v) {
   if (k === 'code') { o.code = v; dirty = true; return; }
   if (k === 'glowOn') { o.glow = v ? hex6(o.color, '#ffffff') : ''; again = true; }
   else if (k === 'shine') { o.shine = v; again = true; }
+  else if (k === 'shader') { o.shader = v; if (!v) o.shaderColor = ''; again = true; }
   else if (INT_MIN1.has(k)) o[k] = Math.max(1, Math.round(v));
   else if (k === 'x' || k === 'y' || k === 'z') o[k] = Math.round(v);
   else if (k === 'rough' || k === 'metal' || k === 'power') o[k] = clamp(Math.round(v), 0, 100);
@@ -2527,7 +2534,7 @@ function toggleWide() { wide = !wide; toHost('wide', { on: wide }); }
 // ---------------------------------------------------------------------
 //  Export: scene -> Volt code
 // ---------------------------------------------------------------------
-const RESERVED = new Set(('let fn if else while for each in repeat every frame forever when key pressed wait print show clear stop return break true false and or not pin on off toggle set fade tone button title html image draw write box canvas add remove to from at length contains part sign abs sin cos sqrt atan2 min max random constrain map held mousedx mousedy locked3d clicked3d hot3d sky3d px pz yaw pitch fx fz mx mz nx nz i t ws_blocked world3d block3d ball3d cyl3d lamp3d put3d model3d anim3d camera3d move3d turn3d show3d glow3d torch3d shine3d burst3d fx3d look3d render3d clear3d music sound round floor ceil int str ask uptime centered shadow flipped').split(' '));
+const RESERVED = new Set(('let fn if else while for each in repeat every frame forever when key pressed wait print show clear stop return break true false and or not pin on off toggle set fade tone button title html image draw write box canvas add remove to from at length contains part sign abs sin cos sqrt atan2 min max random constrain map held mousedx mousedy locked3d clicked3d hot3d sky3d px pz yaw pitch fx fz mx mz nx nz i t ws_blocked world3d block3d ball3d cyl3d lamp3d put3d model3d anim3d camera3d move3d turn3d show3d glow3d torch3d shine3d burst3d fx3d look3d render3d clear3d shader3d shadercode3d music sound round floor ceil int str ask uptime centered shadow flipped').split(' '));
 function identFor(name, used) {
   let s = String(name).replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
   if (!s || /^[0-9]/.test(s)) s = 'obj' + s;
@@ -2942,6 +2949,7 @@ function worldLines() {
       if (o.yaw) L.push(`turn3d ${n}, ${r(o.yaw * 10)}` + `   // turned ${r(o.yaw)} degrees`);
       if (o.glow) L.push(`glow3d ${n}, ${q(o.glow)}`);
       if (o.shine) L.push(`shine3d ${n}, ${r(o.rough)}, ${r(o.metal)}`);
+      if (o.shader) L.push(`shader3d ${n}, ${JSON.stringify(o.shader)}${o.shaderColor ? ', ' + q(o.shaderColor) : ''}`);
     }
     if (!o.visible) L.push(`show3d ${n}, 0`);
   }
@@ -3307,6 +3315,7 @@ function importSource(src) {
   }
   for (const gm of src.matchAll(/^\s*glow3d\s+([A-Za-z_]\w*)\s*,\s*"([^"]+)"/gm)) if (byName[gm[1]]) byName[gm[1]].glow = hex6(gm[2], '#ffffff');
   for (const sm of src.matchAll(/^\s*shine3d\s+([A-Za-z_]\w*)\s*,\s*(\d+)\s*,\s*(\d+)/gm)) if (byName[sm[1]]) Object.assign(byName[sm[1]], { shine: true, rough: Number(sm[2]), metal: Number(sm[3]) });
+  for (const hm of src.matchAll(/^\s*shader3d\s+([A-Za-z_]\w*)\s*,\s*"([^"]+)"(?:\s*,\s*"([^"]+)")?/gm)) if (byName[hm[1]]) Object.assign(byName[hm[1]], { shader: hm[2].toLowerCase(), shaderColor: hm[3] ? hex6(hm[3]) : '' });
   for (const tm of src.matchAll(/^\s*turn3d\s+([A-Za-z_]\w*)\s*,\s*(-?\d+)/gm)) if (byName[tm[1]]) byName[tm[1]].yaw = Number(tm[2]) / 10;
   // a game-kit file lists what the player bumps into; anything whose
   // footprint isn't in that list was built with "Solid" turned off
@@ -3514,6 +3523,8 @@ function frame(now) {
     const d = new THREE.Vector3(); camera.getWorldDirection(d);
     torch.position.copy(camera.position); torch.target.position.copy(camera.position).add(d); halo.position.copy(camera.position);
   }
+  // shader3d materials animate, so keep drawing while any are on screen
+  if (typeof __shTime3 !== 'undefined') { __shTime3.value = now / 1000; if (S.objects.some((o) => o.shader)) dirty = true; }
   if (!dirty) return;
   dirty = false;
   renderer.clear();

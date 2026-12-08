@@ -206,7 +206,7 @@ const PAGE_WORDS = ['button', 'title', 'html'];
 const GAME_WORDS = ['canvas', 'image', 'video', 'sprite', 'draw', 'paint', 'box', 'circle', 'poly', 'write', 'camera', 'touchpad', 'music', 'save', 'audio', 'sound', 'volume',
   'world3d', 'clear3d', 'camera3d', 'render3d', 'move3d', 'turn3d', 'show3d', 'glow3d', 'torch3d', 'model3d', 'anim3d', 'fx3d', 'shine3d', 'burst3d', 'look3d',
   'toon3d', 'shot3d', 'lookat3d', 'shake3d', 'slowmo3d', 'hitstop3d', 'bars3d', 'sky3d', 'join3d',
-  'slash3d', 'magic3d', 'shock3d', 'beam3d'];
+  'slash3d', 'magic3d', 'shock3d', 'beam3d', 'shader3d', 'shadercode3d'];
 const LIST_WORDS = ['add', 'remove'];
 const NOT_A_COMMAND = ['=', '(', '[', '+=', '-=', '*=', '/=', 'eof'];
 
@@ -816,6 +816,18 @@ function parse(tokens) {
       case 'clear3d':
       case 'render3d':
         return { kind: 'Cmd3d', cmd: t.value, args: [], opts: {}, line };
+      // shader3d id, "lava"   or   shader3d id, "water", "#2a7fb8"      shadercode3d "name", "glsl"
+      case 'shader3d': case 'shadercode3d': {
+        const args = [expression()];
+        while (match(',')) args.push(expression());
+        const ok = t.value === 'shader3d' ? (args.length === 2 || args.length === 3) : args.length === 2;
+        if (!ok) {
+          throw new VoltError(t.value === 'shader3d'
+            ? `'shader3d' needs an object and a shader name (and optionally a colour), like: shader3d rock, "lava"  - got ${args.length} values`
+            : `'shadercode3d' needs a name and the GLSL, like: shadercode3d "toxic", "col = base * fbm3(pos * 3.0 + t);"  - got ${args.length} values`, line);
+        }
+        return { kind: 'Cmd3d', cmd: t.value, args, opts: {}, line };
+      }
       // camera3d x, y, z, yaw, pitch      move3d id, x, y, z      turn3d id, yaw      show3d id, flag
       // glow3d id, "#4de1ff"      torch3d power, range
       // toon3d bands, outline, rim      shot3d x, y, z, atx, aty, atz, ms      lookat3d x, y, z
@@ -3321,6 +3333,8 @@ function generate(ast, target = 'cpp', options = {}) {
           case 'slash3d': return [`${p}__slash3d(${n(a[0])}, ${n(a[1])}, ${n(a[2])}, ${n(a[3])}, ${n(a[4])}, ${str(a[5])});`];
           case 'magic3d': return [`${p}__magic3d(${n(a[0])}, ${n(a[1])}, ${n(a[2])}, ${n(a[3])}, ${str(a[4])}, ${n(a[5])});`];
           case 'shock3d': return [`${p}__shock3d(${n(a[0])}, ${n(a[1])}, ${n(a[2])}, ${n(a[3])}, ${str(a[4])});`];
+          case 'shader3d': return [`${p}__shader3d(${n(a[0])}, ${str(a[1])}, ${a[2] ? str(a[2]) : 'null'});`];
+          case 'shadercode3d': return [`${p}__shadercode3d(${str(a[0])}, ${str(a[1])});`];
           case 'beam3d': return [`${p}__beam3d(${n(a[0])}, ${n(a[1])}, ${n(a[2])}, ${n(a[3])}, ${n(a[4])}, ${n(a[5])}, ${n(a[6])}, ${str(a[7])});`];
           default: return [`${p}__${s.cmd}(${a.map(n).join(', ')});`];
         }

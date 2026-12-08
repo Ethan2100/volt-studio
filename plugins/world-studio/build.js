@@ -13,9 +13,18 @@ const read = (f) => fs.readFileSync(path.join(__dirname, 'src', f), 'utf8');
 const readPanel = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 // A literal "</script" inside inlined code would end the tag early.
 const safe = (js) => js.replace(/<\/script/gi, '<\\/script');
+// The shader3d presets (and their GLSL) live once, in lib/volt3d.js; the
+// editor previews objects with exactly those shaders, so inline that
+// section rather than keeping a second copy that could drift.
+const shaderLib = () => {
+  const lib = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'volt3d.js'), 'utf8');
+  const at = lib.indexOf('// ---- shader3d:');
+  if (at < 0) throw new Error('lib/volt3d.js has no shader3d section');
+  return 'var __r3 = null;\n' + lib.slice(at) + '\n';
+};
 const html = read('shell.html')
   .replace('/*THREE*/', () => safe(read('three.min.js')))
-  .replace('/*STUDIO*/', () => safe(read('studio.js')))
+  .replace('/*STUDIO*/', () => safe(shaderLib() + read('studio.js')))
   // Load after studio.js: the Game panel attaches to its toolbar and
   // consumes window.__worldStudio plus the host's postMessage bridge.
   .replace('</body>', '<script>/*GAME_PANEL*/</script></body>')
