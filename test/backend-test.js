@@ -15,6 +15,38 @@ async function t(name, fn) {
 }
 const errorOf = (src, opts) => { try { compile(src, opts); return ''; } catch (e) { return e.message; } };
 
+// Kill a child process and wait for it to actually exit (with a timeout
+// fallback) before we try to remove its temp directory. On Windows, deleting
+// a directory that still holds a file the just-killed process had open
+// (e.g. a node:sqlite database file) fails with EBUSY/EPERM if the process
+// hasn't released its handle yet - killing is not synchronous with the OS
+// actually reclaiming the handle. We also retry the rmSync a few times as a
+// belt-and-suspenders fallback for any remaining timing slop.
+async function killAndWait(child, timeoutMs = 3000) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    child.once('exit', () => { clearTimeout(timer); resolve(); });
+    child.kill();
+  });
+}
+
+function rmDirRetrying(dir, retries = 10, delayMs = 100) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      if ((e.code === 'EBUSY' || e.code === 'EPERM') && i < retries - 1) {
+        const until = Date.now() + delayMs;
+        while (Date.now() < until) { /* brief synchronous wait */ }
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
 (async () => {
 
 // ---------- gating: these only work in #js, not #html or boards ----------
@@ -135,8 +167,8 @@ serve(${port})
     const r6 = await get('/no-such-route');
     assert.strictEqual(r6.status, 404);
   } finally {
-    child.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await killAndWait(child);
+    rmDirRetrying(dir);
   }
 });
 
@@ -173,8 +205,8 @@ serve(${port})
     assert.strictEqual(await get('/list'), '["apple","banana"]');
     assert.strictEqual(await get('/num'), '42');
   } finally {
-    child.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await killAndWait(child);
+    rmDirRetrying(dir);
   }
 });
 
