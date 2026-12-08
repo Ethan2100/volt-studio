@@ -2071,6 +2071,7 @@ function genVoltLines() {
     for (const l of NAV_RUNTIME.split('\n')) lines.push('# ' + l);
   }
   for (const s of doc.screens) {
+    if (multi) lines.push('', `// --- Screen: ${s.name} ---`);
     const tr = SCREEN_TRANSITIONS[s.transition] ? s.transition : '';
     const container = multi || !game || !!tr;
     const target = container ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : root;
