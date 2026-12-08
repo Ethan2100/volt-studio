@@ -81,7 +81,7 @@
   <main class="workspace" id="workspace">
     <section class="editor-pane">
       <aside id="project-tree" class="hidden">
-        <div class="project-tree-head"><span id="project-title">PROJECT</span><button id="btn-project-refresh" title="Refresh project files">↻</button></div>
+        <div class="project-tree-head"><span id="project-title">PROJECT</span><button id="btn-project-new" title="New .volt file (type a folder path like Scripts/enemies/boss.volt to make folders)">＋</button><button id="btn-project-refresh" title="Refresh project files">↻</button></div>
         <div id="project-files"><div class="project-empty">Open a project folder to browse its Volt files.</div></div>
       </aside>
       <div class="project-divider" id="project-divider" title="Drag to resize project files"></div>
@@ -167,6 +167,7 @@
     <nav class="tabs" data-group="bottom">
       <button data-tab="console" class="active">Console</button>
       <button data-tab="monitor">Serial monitor <span class="dot" id="monitor-dot"></span></button>
+      <button data-tab="search" title="Search every .volt file in the project (Ctrl+Shift+F)">Search</button>
       <div class="spacer"></div>
       <button class="link-btn" id="btn-clear">Clear</button>
     </nav>
@@ -177,6 +178,16 @@
         <span class="prompt-mark">›</span>
         <input type="text" id="stdin-input" placeholder="Your program is running. Type an answer here and press Enter" autocomplete="off">
       </form>
+    </div>
+
+    <div class="tab-body" data-panel="search">
+      <form class="search-bar" id="search-form">
+        <input type="text" id="search-input" placeholder="Search all .volt files in the project" autocomplete="off">
+        <label title="Match case"><input type="checkbox" id="search-case"> Aa</label>
+        <label title="Whole word"><input type="checkbox" id="search-word"> Word</label>
+        <button class="btn small" type="submit">Search</button>
+      </form>
+      <div class="search-results" id="search-results"><div class="search-empty">Open a project folder, then search across all of its .volt files.</div></div>
     </div>
 
     <div class="tab-body" data-panel="monitor">

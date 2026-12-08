@@ -254,7 +254,10 @@
     const close = () => box.remove();
     const render = () => {
       const q = input.value.toLowerCase();
-      shown = items.filter((it) => it.label.toLowerCase().includes(q) || (it.detail || '').toLowerCase().includes(q)).slice(0, 200);
+      // exact name first, then names starting with what you typed, then
+      // names containing it, then matches only in the detail (path/kind)
+      const rank = (it) => { const l = it.label.toLowerCase(), stem = l.replace(/\.[^.]+$/, ''); return !q ? 0 : (stem === q || l === q) ? 0 : l.startsWith(q) ? 1 : l.includes(q) ? 2 : (it.detail || '').toLowerCase().includes(q) ? 3 : 9; };
+      shown = items.map((it, i) => ({ it, r: rank(it), i })).filter((x) => x.r < 9).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.it).slice(0, 200);
       idx = Math.min(idx, Math.max(0, shown.length - 1));
       listEl.innerHTML = shown.length ? shown.map((it, i) => `<div class="sense-pick-item${i === idx ? ' on' : ''}" data-i="${i}"><span>${esc(it.label)}</span><small>${esc(it.detail || '')}</small></div>`).join('') : '<div class="sense-pick-empty">Nothing matches</div>';
       const on = listEl.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });

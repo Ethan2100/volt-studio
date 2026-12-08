@@ -92,6 +92,7 @@ const state = {
   projectRoot: null,
   projectFiles: [],
   entryFile: null,
+  collapsedDirs: new Set(),
   documents: [],
   activeDoc: null,
   entryDoc: null,
@@ -277,11 +278,36 @@ function renderProjectTree() {
     box.innerHTML = '<div class="project-empty">No Volt files in this project yet.</div>';
     return;
   }
-  box.innerHTML = state.projectFiles.map((f) => {
+  // Folders first, collapsible; files under them. Right-click for
+  // New / Rename / Duplicate / Trash / Reveal / Copy path.
+  const rows = []; const seenDirs = new Set();
+  const sorted = [...state.projectFiles].sort((a, b) => {
+    const pa = a.split('/'), pb = b.split('/');
+    for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+      if (pa[i] === pb[i]) continue;
+      const aDir = i < pa.length - 1, bDir = i < pb.length - 1;
+      if (aDir !== bDir) return aDir ? -1 : 1;
+      return pa[i].localeCompare(pb[i]);
+    }
+    return pa.length - pb.length;
+  });
+  for (const f of sorted) {
+    const parts = f.split('/');
+    let hidden = false;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const dir = parts.slice(0, i + 1).join('/');
+      if (!seenDirs.has(dir)) {
+        seenDirs.add(dir);
+        if (!hidden) rows.push(`<button class="project-dir" data-project-dir="${escapeHtml(dir)}" style="padding-left:${10 + i * 12}px"><span class="dir-caret">${state.collapsedDirs.has(dir) ? '▸' : '▾'}</span><span>${escapeHtml(parts[i])}</span></button>`);
+      }
+      if (state.collapsedDirs.has(dir)) hidden = true;
+    }
+    if (hidden) continue;
     const isActive = f === state.activeDoc?.relativePath;
-    const depth = Math.max(0, f.split('/').length - 1);
-    return `<button class="project-file${isActive ? ' active' : ''}" data-project-file="${escapeHtml(f)}" style="padding-left:${12 + depth * 12}px"><span class="file-glyph">V</span><span>${escapeHtml(pathBase(f))}</span></button>`;
-  }).join('');
+    const depth = parts.length - 1;
+    rows.push(`<button class="project-file${isActive ? ' active' : ''}${f === state.entryFile ? ' entry' : ''}" data-project-file="${escapeHtml(f)}" style="padding-left:${12 + depth * 12}px" title="${escapeHtml(f)}${f === state.entryFile ? ' (main game file)' : ''}"><span class="file-glyph">V</span><span>${escapeHtml(parts[depth])}</span></button>`);
+  }
+  box.innerHTML = rows.join('');
 }
 
 function assetSize(bytes) {
@@ -1395,7 +1421,18 @@ $('btn-assets-import').addEventListener('click', importProjectAssets);
 $('asset-search').addEventListener('input', renderAssetBrowser);
 $('asset-category').addEventListener('change', renderAssetBrowser);
 $('asset-browser').addEventListener('click', (e) => { const b = e.target.closest('[data-asset-file]'); if (b) selectProjectAsset(b.dataset.assetFile); });
-$('project-files').addEventListener('click', (e) => { const b = e.target.closest('[data-project-file]'); if (b) openProjectFile(b.dataset.projectFile); });
+$('project-files').addEventListener('click', (e) => {
+  const d = e.target.closest('[data-project-dir]');
+  if (d) { const k = d.dataset.projectDir; if (state.collapsedDirs.has(k)) state.collapsedDirs.delete(k); else state.collapsedDirs.add(k); renderProjectTree(); return; }
+  const b = e.target.closest('[data-project-file]'); if (b) openProjectFile(b.dataset.projectFile);
+});
+$('project-files').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const f = e.target.closest('[data-project-file]'), d = e.target.closest('[data-project-dir]');
+  projectMenu(e.clientX, e.clientY, f ? { file: f.dataset.projectFile } : d ? { dir: d.dataset.projectDir } : {});
+});
+$('btn-project-new').addEventListener('click', () => newProjectFile(''));
+$('search-form').addEventListener('submit', (e) => { e.preventDefault(); runProjectSearch(); });
 $('document-tabs').addEventListener('click', (e) => {
   const close = e.target.closest('[data-close-doc]');
   if (close) { e.stopPropagation(); closeDocument(state.documents[Number(close.dataset.closeDoc)]); return; }
@@ -1455,6 +1492,175 @@ const MENU = {
       '<p>Write Volt, compile to Arduino C++ or MicroPython, and upload to your board in one click.</p>');
   },
 };
+// ---------------------------------------------------------------------
+//  Project file management: new / rename (move) / duplicate / trash /
+//  reveal / copy path, quick open (Ctrl+P) and search (Ctrl+Shift+F)
+// ---------------------------------------------------------------------
+function askText(title, label, value, hint) {
+  return new Promise((resolve) => {
+    modal(title, `<label class="ask-label">${escapeHtml(label)}<input type="text" id="ask-input" value="${escapeHtml(value || '')}" spellcheck="false"></label>${hint ? `<p class="ask-hint">${escapeHtml(hint)}</p>` : ''}`,
+      [{ label: 'Cancel' }, { label: 'OK', primary: true }]).then((i) => resolve(i === 1 ? ($('ask-input')?.dataset.final ?? null) : null));
+    const inp = $('ask-input');
+    // remember the typed value before the modal tears the body down
+    const keep = () => { inp.dataset.final = inp.value; };
+    inp.addEventListener('input', keep); keep();
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); keep(); $('modal-actions').lastChild.click(); } });
+    setTimeout(() => { inp.focus(); const dot = inp.value.lastIndexOf('.'); inp.setSelectionRange(Math.max(0, inp.value.lastIndexOf('/') + 1), dot > 0 ? dot : inp.value.length); }, 0);
+  });
+}
+function cleanVoltPath(p) {
+  let v = String(p || '').trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+  if (!v) return '';
+  if (!/\.volt$/i.test(v)) v += '.volt';
+  return v;
+}
+async function newProjectFile(dir) {
+  if (!state.projectRoot) { toast('Open a project folder first (File > Open folder).', true); return; }
+  const suggestion = (dir ? dir + '/' : 'Scripts/') + 'new_script.volt';
+  const answer = await askText('New file', 'File name (folders are created for you)', suggestion);
+  const rel = cleanVoltPath(answer);
+  if (!rel) return;
+  if (state.projectFiles.includes(rel)) { toast(`${rel} already exists.`, true); openProjectFile(rel); return; }
+  const stem = pathBase(rel).replace(/\.volt$/i, '').replace(/\W+/g, '_');
+  try {
+    const r = await api.createProjectScript(state.projectRoot, rel, `// ${pathBase(rel)}\nfn ${/^\d/.test(stem) ? '_' + stem : stem}() {\n  \n}\n`);
+    if (!r || !r.created) { toast(`${rel} already exists.`, true); }
+    await refreshProjectTree();
+    await openProjectFile(rel);
+  } catch (err) { toast(`Could not create ${rel}: ${err.message}`, true); }
+}
+// Every file that imports `rel` (by its project path).
+async function importersOf(rel) {
+  const out = [];
+  for (const f of state.projectFiles) {
+    if (f === rel) continue;
+    const open = state.documents.find((d) => d.relativePath === f);
+    let text = open ? open.cm.getValue() : null;
+    if (text == null) { try { text = await api.readProjectScript(state.projectRoot, f); } catch (e) { continue; } }
+    if (new RegExp(`^\\s*import\\s+"${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'm').test(text)) out.push({ file: f, text, open });
+  }
+  return out;
+}
+async function renameProjectFile(rel) {
+  if (rel === state.entryFile) { toast('The main game file keeps its name - rename the project folder instead, or move code into another file.', true); return; }
+  const answer = await askText('Rename or move', 'New path inside the project', rel, 'Imports of this file, and UI Maker / World Studio buttons that run it, are updated for you.');
+  const to = cleanVoltPath(answer);
+  if (!to || to === rel) return;
+  const open = state.documents.find((d) => d.relativePath === rel);
+  if (open && open.dirty) { toast(`Save ${pathBase(rel)} first.`, true); return; }
+  const users = await importersOf(rel);
+  const r = await api.renameProjectScript(state.projectRoot, rel, to);
+  if (!r.ok) { toast(r.error || 'Could not rename.', true); return; }
+  // 1) open tab follows the file
+  if (open) { open.relativePath = r.file; open.filePath = pathJoin(state.projectRoot, r.file); }
+  // 2) import lines in other files
+  let fixed = 0;
+  const pattern = new RegExp(`^(\\s*import\\s+")${rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(")`, 'gm');
+  for (const u of users) {
+    const next = u.text.replace(pattern, `$1${r.file}$2`);
+    if (next === u.text) continue;
+    if (u.open) { u.open.cm.setValue(next); u.open.dirty = true; }
+    else await api.writeProjectScript(state.projectRoot, u.file, next);
+    fixed++;
+  }
+  // 3) UI Maker / World Studio links stored in the game data
+  let relinked = 0;
+  try {
+    const data = await api.readGameData(state.projectRoot);
+    if (data && typeof data === 'object') {
+      const walk = (v) => { if (Array.isArray(v)) return v.map(walk); if (v && typeof v === 'object') { for (const k of Object.keys(v)) v[k] = walk(v[k]); return v; } if (v === rel) { relinked++; return r.file; } return v; };
+      walk(data);
+      if (relinked) await api.writeGameData(state.projectRoot, data);
+    }
+  } catch (e) { /* no game data - nothing to relink */ }
+  await refreshProjectTree();
+  renderDocumentTabs(); syncDirty && syncDirty();
+  toast(`Renamed to ${r.file}${fixed ? ` · updated ${fixed} import${fixed > 1 ? 's' : ''} (save to keep open files)` : ''}${relinked ? ` · relinked ${relinked} button${relinked > 1 ? 's' : ''}/script link${relinked > 1 ? 's' : ''}` : ''}.`);
+}
+async function duplicateProjectFile(rel) {
+  let n = 2, to;
+  do { to = rel.replace(/(\.volt)$/i, `_copy${n > 2 ? n - 1 : ''}$1`); n++; } while (state.projectFiles.includes(to));
+  try {
+    const text = await api.readProjectScript(state.projectRoot, rel);
+    await api.createProjectScript(state.projectRoot, to, text);
+    await refreshProjectTree(); await openProjectFile(to);
+  } catch (err) { toast(`Could not duplicate: ${err.message}`, true); }
+}
+async function trashProjectFile(rel) {
+  if (rel === state.entryFile) { toast("The main game file can't be moved to the trash from here.", true); return; }
+  const users = await importersOf(rel);
+  const warn = users.length ? `<p><b>${users.length} file${users.length > 1 ? 's' : ''} import${users.length > 1 ? '' : 's'} it:</b> ${users.map((u) => escapeHtml(u.file)).join(', ')} - they'll stop compiling until you remove that import.</p>` : '';
+  const choice = await modal('Move to trash', `<p>Move <b>${escapeHtml(rel)}</b> to the ${navigator.platform.startsWith('Win') ? 'Recycle Bin' : 'Trash'}? You can restore it from there.</p>${warn}`, [{ label: 'Cancel' }, { label: 'Move to trash', primary: true }]);
+  if (choice !== 1) return;
+  const r = await api.trashProjectScript(state.projectRoot, rel);
+  if (!r.ok) { toast(r.error || 'Could not move it to the trash.', true); return; }
+  const open = state.documents.find((d) => d.relativePath === rel);
+  if (open) { const i = state.documents.indexOf(open); state.documents.splice(i, 1); if (state.activeDoc === open) activateDocument(state.entryDoc || state.documents[0]); }
+  await refreshProjectTree(); renderDocumentTabs();
+  toast(`Moved ${rel} to the trash.`);
+}
+function projectMenu(x, y, target) {
+  document.querySelectorAll('.ctx-menu').forEach((m) => m.remove());
+  if (!state.projectRoot) return;
+  const items = [];
+  const dirOf = target.file ? target.file.split('/').slice(0, -1).join('/') : (target.dir || '');
+  items.push(['New file' + (dirOf ? ` in ${dirOf}` : ''), () => newProjectFile(dirOf)]);
+  if (target.file) {
+    items.push(['Open', () => openProjectFile(target.file)]);
+    items.push(['Rename / move…', () => renameProjectFile(target.file), target.file === state.entryFile]);
+    items.push(['Duplicate', () => duplicateProjectFile(target.file)]);
+    items.push(['Copy path', () => { navigator.clipboard.writeText(target.file).then(() => toast(`Copied ${target.file}`)); }]);
+    items.push(['Reveal in folder', () => api.revealProjectScript(state.projectRoot, target.file)]);
+    items.push(['Move to trash', () => trashProjectFile(target.file), target.file === state.entryFile, true]);
+  }
+  const m = document.createElement('div'); m.className = 'ctx-menu';
+  m.innerHTML = items.map(([label, , disabled, danger], i) => `<button data-i="${i}"${disabled ? ' disabled' : ''}${danger ? ' class="danger"' : ''}>${escapeHtml(label)}</button>`).join('');
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(x, innerWidth - r.width - 6) + 'px'; m.style.top = Math.min(y, innerHeight - r.height - 6) + 'px';
+  m.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (!b || b.disabled) return; m.remove(); items[Number(b.dataset.i)][1](); });
+  setTimeout(() => document.addEventListener('mousedown', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
+}
+function quickOpen() {
+  if (!state.projectRoot) { toast('Open a project folder to jump between its files.', true); return; }
+  window.VoltSense.quickPick(state.projectFiles.map((f) => ({ label: pathBase(f), detail: f, run: () => openProjectFile(f) })), 'Go to a file in this project');
+}
+async function openAt(rel, line, col, len) {
+  if (rel !== state.activeDoc?.relativePath) await openProjectFile(rel);
+  editor.focus();
+  const from = { line, ch: col || 0 }, to = { line, ch: (col || 0) + (len || 0) };
+  editor.setSelection(from, to); editor.scrollIntoView(from, 120);
+}
+async function runProjectSearch() {
+  const box = $('search-results'), q = $('search-input').value;
+  if (!state.projectRoot) { box.innerHTML = '<div class="search-empty">Open a project folder first.</div>'; return; }
+  if (!q.trim()) { box.innerHTML = '<div class="search-empty">Type something to search for.</div>'; return; }
+  // Save first? Search reads files on disk - say so when open files have edits.
+  const unsaved = state.documents.filter((d) => d.dirty && d.relativePath).length;
+  box.innerHTML = '<div class="search-empty">Searching…</div>';
+  const r = await api.searchProject(state.projectRoot, q, { caseSensitive: $('search-case').checked, wholeWord: $('search-word').checked });
+  if (!r.ok) { box.innerHTML = `<div class="search-empty">${escapeHtml(r.error)}</div>`; return; }
+  if (!r.matches.length) { box.innerHTML = `<div class="search-empty">No matches for "${escapeHtml(q)}".${unsaved ? ' (Unsaved edits aren\'t searched - save first.)' : ''}</div>`; return; }
+  const byFile = new Map();
+  for (const m of r.matches) { if (!byFile.has(m.file)) byFile.set(m.file, []); byFile.get(m.file).push(m); }
+  const hl = (m) => escapeHtml(m.text.slice(0, m.col)) + '<mark>' + escapeHtml(m.text.slice(m.col, m.col + m.length)) + '</mark>' + escapeHtml(m.text.slice(m.col + m.length));
+  box.innerHTML = `<div class="search-summary">${r.matches.length}${r.truncated ? '+' : ''} match${r.matches.length === 1 ? '' : 'es'} in ${byFile.size} file${byFile.size === 1 ? '' : 's'}${unsaved ? ' · unsaved edits aren\'t searched' : ''}</div>`
+    + [...byFile].map(([file, ms]) => `<div class="search-file">${escapeHtml(file)} <small>${ms.length}</small></div>` + ms.map((m) => `<button class="search-hit" data-file="${escapeHtml(file)}" data-line="${m.line}" data-col="${m.col}" data-len="${m.length}"><span class="ln">${m.line + 1}</span><span class="tx">${hl(m)}</span></button>`).join('')).join('');
+}
+$('search-results').addEventListener('click', (e) => { const b = e.target.closest('.search-hit'); if (b) openAt(b.dataset.file, Number(b.dataset.line), Number(b.dataset.col), Number(b.dataset.len)); });
+function findInProject() {
+  const btn = document.querySelector('.tabs[data-group="bottom"] [data-tab="search"]'); if (btn) btn.click();
+  const sel = editor.getSelection();
+  if (sel && !sel.includes('\n')) $('search-input').value = sel;
+  setTimeout(() => { $('search-input').focus(); $('search-input').select(); }, 0);
+}
+Object.assign(MENU, {
+  findInProject,
+  quickOpen,
+  gotoSymbol: () => sense.symbolPicker(),
+  gotoDefinition: () => sense.goToDefinition(editor.getCursor()),
+});
+
 api.onMenu((name) => {
   if (name.startsWith('target:')) { const t = name.slice(7); if (t !== state.target) switchTarget(t); return; }
   if (MENU[name]) MENU[name]();

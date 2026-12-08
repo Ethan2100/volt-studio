@@ -137,6 +137,10 @@ function buildMenu() {
         { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
         { type: 'separator' },
         { label: 'Find', accelerator: 'CmdOrCtrl+F', click: cmd('find') },
+        { label: 'Find in Project…', accelerator: 'CmdOrCtrl+Shift+F', click: cmd('findInProject') },
+        { label: 'Go to File…', accelerator: 'CmdOrCtrl+P', click: cmd('quickOpen') },
+        { label: 'Go to Symbol…', accelerator: 'CmdOrCtrl+Shift+O', click: cmd('gotoSymbol') },
+        { label: 'Go to Definition', accelerator: 'F12', click: cmd('gotoDefinition') },
         { label: 'Toggle Comment', accelerator: 'CmdOrCtrl+/', click: cmd('comment') },
       ],
     },
@@ -269,6 +273,20 @@ ipcMain.handle('project:open', async () => {
 ipcMain.handle('project:list', (e, { root }) => projectFiles.listVoltFiles(requireProjectRoot(root)));
 ipcMain.handle('project:readScript', (e, { root, file }) => projectFiles.readVoltFile(requireProjectRoot(root), file));
 ipcMain.handle('project:writeScript', (e, { root, file, content }) => projectFiles.writeVoltFile(requireProjectRoot(root), file, content));
+ipcMain.handle('project:renameScript', (e, { root, from, to }) => {
+  try { return { ok: true, ...projectFiles.renameVoltFile(requireProjectRoot(root), from, to) }; } catch (err) { return { ok: false, error: err.message }; }
+});
+// Deleting from the project tree moves the file to the OS trash / Recycle
+// Bin, never a permanent delete.
+ipcMain.handle('project:trashScript', async (e, { root, file }) => {
+  try { await shell.trashItem(projectFiles.voltFullPath(requireProjectRoot(root), file)); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('project:revealScript', (e, { root, file }) => {
+  try { shell.showItemInFolder(projectFiles.voltFullPath(requireProjectRoot(root), file)); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('project:search', (e, { root, query, opts }) => {
+  try { return { ok: true, ...projectFiles.searchVoltFiles(requireProjectRoot(root), query, opts) }; } catch (err) { return { ok: false, error: err.message }; }
+});
 ipcMain.handle('project:createScript', (e, { root, file, content }) => projectFiles.writeVoltFile(requireProjectRoot(root), file, content, true));
  
 // One shared, versioned database for every visual game-authoring panel.
