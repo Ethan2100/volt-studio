@@ -633,6 +633,7 @@ function renderStage() {
   holder.style.width = Math.round(ui.canvasW * scale) + 'px';
   holder.style.height = Math.round(ui.canvasH * scale) + 'px';
   stage.dataset.scale = scale;
+  loadGoogleFonts(customFontNames(ui.elements), document);
   stage.innerHTML = '';
   for (const el of ui.elements) {
     const holoClass = holoClassFor(el) ? ' ' + holoClassFor(el) : '';
@@ -1078,7 +1079,7 @@ function gOpen(key, title, changed) {
 const gClose = '</details>';
 function textStyleFields(e) {
   let h = selectField('Font', 'fontFamily', e.fontFamily, [['', 'Default (page font)'], ['sans', 'Sans-serif (system)'], ['serif', 'Serif'], ['mono', 'Monospace'], ['rounded', 'Rounded'], ['display', 'Display / heavy'], ['custom', 'Custom font name…']]);
-  if (e.fontFamily === 'custom') h += `<div class="field"><label>Font name (installed or loaded by the page)</label><input type="text" data-f="fontCustom" value="${esc(e.fontCustom || '')}" placeholder="e.g. Press Start 2P"></div>`;
+  if (e.fontFamily === 'custom') h += `<div class="field"><label>Font name (any Google Font, or one installed here)</label><input type="text" data-f="fontCustom" value="${esc(e.fontCustom || '')}" placeholder="e.g. Tangerine"><div style="color:var(--muted);font-size:11px;margin-top:4px">Google Fonts load from the internet when the page opens.</div></div>`;
   h += `<div class="field"><div class="row">${selectField('Weight', 'fontWeight', e.fontWeight == null ? '' : String(e.fontWeight), [['', 'Default'], ['300', 'Light'], ['400', 'Regular'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']]).replace('class="field"', 'class="field" style="flex:1;margin:0"')}${TEXT_ALIGN_KINDS.has(e.kind) ? selectField('Align', 'textAlign', e.textAlign, [['', 'Centre'], ['left', 'Left'], ['right', 'Right']]).replace('class="field"', 'class="field" style="flex:1;margin:0"') : ''}</div></div>`;
   h += `<div class="field"><label><input type="checkbox" data-fchk="italic" ${e.italic ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Italic</label></div>`;
   h += `<div class="field"><div class="row"><div style="flex:1"><label>Line height</label><input type="number" min="0" max="4" step="0.05" data-f="lineHeight" value="${e.lineHeight || ''}" placeholder="auto"></div><div style="flex:1"><label>Letter spacing (px)</label><input type="number" min="-5" max="40" step="0.5" data-f="letterSpacing" value="${e.letterSpacing || ''}" placeholder="0"></div></div></div>`;
@@ -1733,8 +1734,30 @@ const FONT_STACKS = {
 // strip anything that could close the declaration or the rule.
 function cssSafe(s, fallback) { return cssVal(String(s || '').replace(/[{};\\]/g, ''), fallback); }
 function fontFamilyFor(el) {
-  if (el.fontFamily === 'custom') { const n = cssSafe(el.fontCustom, ''); return n ? `"${n}",system-ui,sans-serif` : ''; }
+  if (el.fontFamily === 'custom') { const n = customFontName(el); return n ? `"${n}",system-ui,sans-serif` : ''; }
   return FONT_STACKS[el.fontFamily] || '';
+}
+// A custom font name is also looked up on Google Fonts (free, and loaded by
+// the page itself), so "Tangerine" or "Press Start 2P" shows for everyone,
+// not just people who have it installed. A name Google doesn't have simply
+// fails to load and the installed font (or the fallback) is used instead.
+function customFontName(el) { return cssSafe(el.fontCustom, '').replace(/["'<>&]/g, '').trim(); }
+function customFontNames(elements) {
+  const out = [];
+  for (const el of elements) if (el.fontFamily === 'custom') { const n = customFontName(el); if (n && !out.includes(n)) out.push(n); }
+  return out;
+}
+function googleFontHref(name) {
+  // no weights asked for: a weight the font doesn't have would fail the whole request
+  return 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(name).replace(/%20/g, '+') + '&display=swap';
+}
+// one <link> per font, added once, so a wrong name can't break the others
+function loadGoogleFonts(names, d) {
+  for (const n of names) {
+    const href = googleFontHref(n);
+    if ([...d.head.querySelectorAll('link[data-volt-font]')].some((l) => l.href === href)) continue;
+    const l = d.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.dataset.voltFont = n; d.head.appendChild(l);
+  }
 }
 // Text outline (the game-HUD "stroke" that keeps text readable over a busy
 // scene) is drawn as a ring of hard text-shadows, which every browser
@@ -1896,6 +1919,8 @@ function genVoltLines() {
   for (const s of doc.screens) for (const el of s.elements) if (isMediaKind(el.kind) && !el.src) skipped.push(el.name || `a ${el.kind}`);
   if (skipped.length) lines.push(`// Not included yet (not saved to this project's Assets): ${skipped.join(', ')} - open or save this game in a project folder, replace it once to save it, then generate again.`);
   lines.push('');
+  const webFonts = customFontNames(doc.screens.flatMap((sc) => sc.elements));
+  if (webFonts.length) lines.push(`# (() => { for (const href of ${JSON.stringify(webFonts.map(googleFontHref))}) { if (![...document.querySelectorAll('link[data-volt-font]')].some((l) => l.href === href)) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.dataset.voltFont = '1'; document.head.appendChild(l); } } })();   // custom fonts from Google Fonts`);
   if (anyHolo) lines.push(`# (() => { if (!document.getElementById('volt-ui-holo-style')) { const st = document.createElement('style'); st.id = 'volt-ui-holo-style'; st.textContent = ${jstr(SPECIAL_BG_CSS)}; document.head.appendChild(st); } })();`);
   const stateCss = doc.screens.map((sc) => sc.elements.map((el) => stateCssFor(el, '#ui_el_' + el.id)).join('')).join('');
   if (stateCss) lines.push(`# (() => { let st = document.getElementById('volt-ui-state-style'); if (!st) { st = document.createElement('style'); st.id = 'volt-ui-state-style'; document.head.appendChild(st); } st.textContent = ${jstr(stateCss)}; })();`);
