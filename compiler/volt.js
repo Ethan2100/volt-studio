@@ -208,6 +208,10 @@ const GAME_WORDS = ['canvas', 'image', 'video', 'sprite', 'draw', 'paint', 'box'
   'toon3d', 'shot3d', 'lookat3d', 'shake3d', 'slowmo3d', 'hitstop3d', 'bars3d', 'sky3d', 'join3d',
   'slash3d', 'magic3d', 'shock3d', 'beam3d', 'shader3d', 'shadercode3d'];
 const LIST_WORDS = ['add', 'remove'];
+// Website building words (#html). Like PAGE_WORDS they aren't keywords, so a
+// variable called 'page' or 'row' keeps working; each is only a command when
+// what follows looks like that command (see webStatement).
+const WEB_WORDS = ['page', 'go', 'menu', 'heading', 'tell', 'field', 'choose', 'checkbox', 'slider', 'picture', 'row', 'card', 'theme'];
 const NOT_A_COMMAND = ['=', '(', '[', '+=', '-=', '*=', '/=', 'eof'];
 
 // Simple page styling, so you don't need to know CSS: background.color = "yellow"
@@ -268,6 +272,106 @@ function parse(tokens) {
     }
     expect('}', "'}'");
     return body;
+  }
+
+  let pageDepth = 0;   // inside page "..." { } - buttons and fields are fine there
+  // Is the word at the cursor a website command? (and not e.g. 'row = 2')
+  function isWebStatement() {
+    const t = peek(), n = peek(1);
+    if (t.type !== 'ident' || !WEB_WORDS.includes(t.value)) return false;
+    switch (t.value) {
+      case 'card': return n.type === '{';
+      case 'row': return n.type === '{' || n.type === 'number' && peek(2).type === '{';
+      case 'page': case 'menu': case 'theme': return n.type === 'string';
+      // picture "cup.svg"  or  picture pics[i]  (a file name worked out while running)
+      case 'picture': return n.type === 'string' || n.type === 'ident' && n.value !== 'from';
+      case 'heading': case 'tell': return !NOT_A_COMMAND.includes(n.type) && n.type !== '.' && n.type !== 'eof';
+      case 'go': return n.type === 'string' || n.type === 'ident' && !NOT_A_COMMAND.includes(peek(2).type);
+      case 'field': case 'choose': case 'checkbox': case 'slider': return n.type === 'ident' && peek(2).type === 'string';
+      default: return false;
+    }
+  }
+  function webStatement(topLevel) {
+    const t = next(), line = t.line;
+    const optBlock = () => (check('{') ? block() : null);
+    switch (t.value) {
+      // page "Order" { ... }   - runs each time the page is shown
+      case 'page': {
+        if (!topLevel) topLevelOnly(t);
+        const name = expression();
+        pageDepth++;
+        try { return { kind: 'Page', name, body: block(), line }; } finally { pageDepth--; }
+      }
+      // go "Order"
+      case 'go': return { kind: 'Go', target: expression(), line };
+      // heading "Our coffee"   - a section heading (title is the big one at the top)
+      case 'heading': return { kind: 'Heading', value: expression(), line };
+      // tell "Please add your name"   - a popup with an OK button; waits until it's closed
+      case 'tell': return { kind: 'Tell', value: expression(), line };
+      // menu "Home", "Order", "Details"
+      case 'menu': {
+        const items = [expression()];
+        while (match(',')) items.push(expression());
+        return { kind: 'Menu', items, line };
+      }
+      // theme "#E8D9BF", "#2B1B12", "#B23A48"     (main, ink, accent)
+      case 'theme': {
+        const colors = [expression()];
+        while (match(',')) colors.push(expression());
+        if (colors.length !== 3) throw new VoltError(`'theme' takes three colours - main (background), ink (text) and accent (buttons), like: theme "#E8D9BF", "#2B1B12", "#B23A48" - got ${colors.length}`, line);
+        return { kind: 'Theme', colors, line };
+      }
+      // picture "cappuccino.svg"   or   picture "cappuccino.svg", "A cappuccino"
+      case 'picture': {
+        if (check('string') && [',', '}', 'eof'].includes(peek(1).type) || check('string') && peek(1).line !== peek().line) {
+          const file = next().value;
+          const alt = match(',') ? expression() : null;
+          return { kind: 'Picture', file, alt, line };
+        }
+        const src = expression();
+        const alt = match(',') ? expression() : null;
+        return { kind: 'Picture', src, alt, line };
+      }
+      // row { ... }   card { ... }
+      // row 3 { ... }   - the same, in 3 equal columns (one column on phones)
+      case 'row': case 'card': {
+        const cols = t.value === 'row' && check('number') ? next().value : 0;
+        if (cols && (cols < 1 || cols > 6 || cols % 1)) throw new VoltError(`A row can have 1 to 6 columns, not ${cols}`, line);
+        return { kind: 'WebBox', box: t.value, cols, body: block(), line };
+      }
+      // field name "Your name" [secret|phone|email|long] [{ on change }]
+      case 'field': {
+        const name = expect('ident', 'a variable name').value;
+        const label = expression();
+        let style = '';
+        if (check('ident') && ['secret', 'phone', 'email', 'long'].includes(peek().value)) style = next().value;
+        return { kind: 'Field', name, label, style, body: optBlock(), line };
+      }
+      // checkbox milk "Oat milk" [{ ... }]
+      case 'checkbox': {
+        const name = expect('ident', 'a variable name').value;
+        return { kind: 'Checkbox', name, label: expression(), body: optBlock(), line };
+      }
+      // choose size "Cup size" from ["Small", "Medium", "Large"] [{ ... }]
+      case 'choose': {
+        const name = expect('ident', 'a variable name').value;
+        const label = expression();
+        const fromTok = next();
+        if (!(fromTok.type === 'ident' && fromTok.value === 'from')) throw new VoltError(`Expected 'from' and a list of choices, like: choose size "Cup size" from ["Small", "Medium", "Large"]`, fromTok.line);
+        return { kind: 'Choose', name, label, options: expression(), body: optBlock(), line };
+      }
+      // slider tip "Tip (%)" from 0 to 25 [{ ... }]
+      case 'slider': {
+        const name = expect('ident', 'a variable name').value;
+        const label = expression();
+        const fromTok = next();
+        if (!(fromTok.type === 'ident' && fromTok.value === 'from')) throw new VoltError(`Expected 'from', like: slider tip "Tip (%)" from 0 to 25`, fromTok.line);
+        const lo = expression();
+        expect('to', "'to', like: slider tip \"Tip\" from 0 to 25");
+        return { kind: 'Slider', name, label, lo, hi: expression(), body: optBlock(), line };
+      }
+    }
+    throw new VoltError(`Unknown website command '${t.value}'`, line);
   }
 
   function topLevelOnly(t) {
@@ -614,12 +718,13 @@ function parse(tokens) {
           next();
           return gameStatement(t, topLevel);
         }
+        if (isWebStatement()) return webStatement(topLevel);
         // Web page commands. They aren't keywords, so 'pin button = 2' still works:
         //   button "Click me" { ... }      title "My page"      html "<b>bold</b>"
         if (PAGE_WORDS.includes(t.value) && !['=', '(', 'eof'].includes(peek(1).type)) {
           next();
           if (t.value === 'button') {
-            if (!topLevel) topLevelOnly(t);
+            if (!topLevel && !pageDepth) topLevelOnly(t);
             const label = expression();
             return { kind: 'Button', label, body: block(), line };
           }
@@ -975,6 +1080,8 @@ function parse(tokens) {
       case 'ask':
       case 'input':  return { kind: 'Ask', prompt: additive(), line: t.line };
       case 'ident': {
+        // confirm "Place this order?"  -> a Yes/No popup, true if they pick Yes   (#html)
+        if (t.value === 'confirm' && check('string')) return { kind: 'Confirm', prompt: additive(), line: t.line };
         if (match('(')) {
           const args = [];
           if (!check(')')) {
@@ -1094,7 +1201,7 @@ const TARGET_NAMES = {
 
 // Built-in functions: name -> number of values they take
 const BUILTINS = {
-  random: 2, abs: 1, min: 2, max: 2, constrain: 3, map: 5, number: 1, text: 1, length: 1, upper: 1, lower: 1, contains: 2, part: 3, sign: 1, held: 1, saved: 2, touchscreen: 0,
+  random: 2, abs: 1, min: 2, max: 2, constrain: 3, map: 5, number: 1, text: 1, length: 1, upper: 1, lower: 1, trim: 1, contains: 2, part: 3, sign: 1, held: 1, saved: 2, touchscreen: 0,
   // 3D and engine helpers (sin3/cos3/atan2 use tenths of a degree and thousandths - see the 3D section of the reference)
   block3d: 7, ball3d: 5, cyl3d: 6, lamp3d: 6, put3d: 6, group3d: 3, mousedx: 0, mousedy: 0, locked3d: 0, clicked3d: 0, hot3d: 4, sky3d: 1, screenx3d: 3, screeny3d: 3, onscreen3d: 3, crisp: 1, sin3: 1, cos3: 1, atan2: 2,
   // everyday math (decimal sin/cos in degrees)
@@ -1112,6 +1219,7 @@ const BUILTINS = {
   writeFile: 2,  // writeFile(path, text) -> saves text to a file, true if it worked
   envVar: 1,     // envVar(name) -> an environment variable's value, or "" if it isn't set
   fetchText: 1,  // fetchText(url) -> downloads a URL and returns its text
+  clock: 0,      // clock() -> the time now as text, like "14:05"   (#js and #html)
 };
 
 // Names that would clash with Volt, C++, Python, Ruby or JavaScript.
@@ -1154,6 +1262,7 @@ const CPP_HELPERS = {
   abs: 'long __abs(long v) { return v < 0 ? -v : v; }',
   upper: 'String __upper(String s) { s.toUpperCase(); return s; }',
   lower: 'String __lower(String s) { s.toLowerCase(); return s; }',
+  trim: 'String __trim(String s) { s.trim(); return s; }',
 };
 
 // Stepper driver (28BYJ-48 + ULN2003): half-steps, 4096 per turn, coils on IN1..IN4
@@ -1230,6 +1339,163 @@ const JS_HELPERS = {
   writeFile: ['function __writeFile(p, s) { try { __fs.writeFileSync(p, String(s)); return true; } catch (e) { return false; } }'],
 };
 
+// Website pieces (#html): pages, menu, fields, choices, popups, cards. Colours
+// come from 'theme' (CSS variables) with fallbacks, so an unthemed page
+// still looks tidy; your own ## CSS lines come after this and win.
+const WEB_CSS = `  /* website pieces */
+  #volt:has(.volt-pages) { max-width: 1040px; }
+  body.volt-themed { background: var(--volt-main); color: var(--volt-ink); }
+  body.volt-themed button { background: var(--volt-accent); color: var(--volt-on-accent); }
+  .volt-menu { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 22px; }
+  .volt-menu a { padding: 7px 15px; border-radius: 999px; text-decoration: none; color: inherit; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); font-weight: 600; }
+  .volt-menu a:hover { border-color: color-mix(in srgb, currentColor 55%, transparent); }
+  .volt-menu a.on { background: var(--volt-accent, #2b5fd9); color: var(--volt-on-accent, #fff); border-color: transparent; }
+  .volt-page { animation: voltPageIn .22s ease-out; }
+  @keyframes voltPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .volt-page { animation: none; } }
+  .volt-heading { font-size: 1.45em; margin: 26px 0 10px; }
+  .volt-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; margin: 14px 0; }
+  .volt-row > * { flex: 1 1 220px; }
+  .volt-card { padding: 18px 20px; margin: 12px 0; border-radius: 14px; background: color-mix(in srgb, var(--volt-main, #ffffff) 82%, white); border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 12%, transparent); box-shadow: 0 1px 0 color-mix(in srgb, var(--volt-ink, #1d2130) 6%, transparent); }
+  .volt-row > .volt-card { margin: 0; }
+  .volt-row > button { flex: 0 0 auto; margin: 0; }   /* buttons in a row keep their own size */
+  .volt-row.volt-cols { display: grid; grid-template-columns: repeat(var(--volt-cols), minmax(0, 1fr)); align-items: stretch; }
+  @media (max-width: 760px) { .volt-row.volt-cols { grid-template-columns: repeat(var(--volt-cols-sm), minmax(0, 1fr)); } }
+  @media (max-width: 480px) { .volt-row.volt-cols { grid-template-columns: minmax(0, 1fr); } }
+  .volt-picture { display: block; max-width: 100%; height: auto; border-radius: 10px; margin: 8px 0; }
+  .volt-field, .volt-choose, .volt-slider { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+  .volt-field-label { font-weight: 600; font-size: .92em; }
+  .volt-field input, .volt-field textarea { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 28%, transparent); background: color-mix(in srgb, var(--volt-main, #ffffff) 70%, white); color: inherit; max-width: 420px; }
+  .volt-field textarea { min-height: 90px; resize: vertical; }
+  .volt-field input:focus-visible, .volt-field textarea:focus-visible, .volt-options button:focus-visible, .volt-check input:focus-visible { outline: 3px solid color-mix(in srgb, var(--volt-accent, #2b5fd9) 55%, transparent); outline-offset: 2px; }
+  .volt-options { display: flex; flex-wrap: wrap; gap: 8px; }
+  .volt-options button { margin: 0; background: transparent !important; color: inherit !important; border: 1.5px solid color-mix(in srgb, var(--volt-ink, #1d2130) 30%, transparent); font-weight: 600; }
+  .volt-options button.on { background: var(--volt-ink, #1d2130) !important; color: var(--volt-main, #ffffff) !important; border-color: transparent; }
+  .volt-check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-weight: 600; cursor: pointer; }
+  .volt-check input { width: 18px; height: 18px; accent-color: var(--volt-accent, #2b5fd9); }
+  .volt-slider .volt-slider-row { display: flex; align-items: center; gap: 12px; max-width: 420px; }
+  .volt-slider input { flex: 1; accent-color: var(--volt-accent, #2b5fd9); }
+  .volt-slider output { min-width: 3ch; font-weight: 700; text-align: right; }
+  .volt-modal { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: rgba(15, 12, 10, .45); padding: 16px; animation: voltPageIn .15s ease-out; }
+  .volt-modal-box { width: min(380px, 100%); padding: 22px 22px 16px; border-radius: 16px; background: var(--volt-main, #ffffff); color: var(--volt-ink, #1d2130); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
+  .volt-modal-box p { margin: 0 0 16px; font-size: 1.1em; font-weight: 600; }
+  .volt-modal-box .volt-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .volt-modal-box .volt-no { background: transparent !important; color: inherit !important; border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent); }`;
+
+// Website pieces (#html): page / go / menu, field / choose / checkbox /
+// slider, confirm, picture, row / card, theme. Added only when used.
+const WEB_RUNTIME = [
+  "// ---- Volt website runtime ----",
+  "let __target = null;   // where new things go: the shown page, or a row/card being built",
+  "const __slug = (n) => String(n).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'page';",
+  "const __pages = []; let __pageHost = null, __curPage = null, __siteTitle = '';",
+  "function __page(name, fn) {",
+  "  __pages.push({ name: String(name), slug: __slug(name), fn });",
+  "  // pages appear where the first 'page' was written: things printed before it",
+  "  // (a title, a menu) stay above, things printed after it (a footer) below",
+  "  if (!__pageHost) { __pageHost = document.createElement('div'); __pageHost.className = 'volt-pages'; (__target || __out).appendChild(__pageHost); }",
+  "}",
+  "function __go(name) {",
+  "  const s = __slug(name);",
+  "  if (!__pages.some((p) => p.slug === s)) throw new Error('There is no page called \"' + name + '\" - pages: ' + __pages.map((p) => p.name).join(', '));",
+  "  if (location.hash.slice(1) === s) __route(); else location.hash = s;",
+  "}",
+  "async function __route() {",
+  "  if (!__pages.length || __stopped) return;",
+  "  const s = decodeURIComponent(location.hash.slice(1));",
+  "  const pg = __pages.find((p) => p.slug === s) || __pages[0];",
+  "  const view = document.createElement('section'); view.className = 'volt-page'; view.dataset.page = pg.slug;",
+  "  __pageHost.replaceChildren(view); __curPage = pg; __target = view; __showEl = null;",
+  "  __menus.forEach(__markMenu);",
+  "  document.title = __siteTitle ? (pg === __pages[0] ? __siteTitle : pg.name + ' · ' + __siteTitle) : pg.name;",
+  "  window.scrollTo(0, 0);",
+  "  try { await pg.fn(); } catch (e) { __error(e); }",
+  "}",
+  "addEventListener('hashchange', () => { __route(); });",
+  "const __menus = [];",
+  "function __menu(items) {",
+  "  const n = document.createElement('nav'); n.className = 'volt-menu'; n.setAttribute('aria-label', 'Pages');",
+  "  for (const it of items) { const a = document.createElement('a'); a.textContent = String(it); a.href = '#' + __slug(it); n.appendChild(a); }",
+  "  __menus.push(n); __add(n); __markMenu(n);",
+  "}",
+  "function __markMenu(n) { const s = __curPage ? __curPage.slug : ''; n.querySelectorAll('a').forEach((a) => { const on = a.getAttribute('href') === '#' + s; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); }",
+  "async function __wbox(kind, fn, cols) {",
+  "  const d = document.createElement('div'); d.className = 'volt-' + kind; __add(d);",
+  "  if (cols) { d.classList.add('volt-cols'); d.style.setProperty('--volt-cols', cols); d.style.setProperty('--volt-cols-sm', Math.min(2, cols)); }",
+  "  const prev = __target; __target = d;",
+  "  try { await fn(); } finally { if (__target === d) __target = prev; }",
+  "}",
+  "function __heading(v) { const h = document.createElement('h2'); h.className = 'volt-heading'; h.textContent = String(v); __add(h); }",
+  "function __picture(src, alt) { const im = document.createElement('img'); im.className = 'volt-picture'; im.src = src; im.alt = String(alt == null ? '' : alt); im.loading = 'lazy'; __add(im); }",
+  "function __label(text) { const t = document.createElement('span'); t.className = 'volt-field-label'; t.textContent = String(text); return t; }",
+  "function __changed(fn) { if (fn && !__stopped) fn().catch(__error); }",
+  "function __field(label, get, set, kind, onChange) {",
+  "  const w = document.createElement('label'); w.className = 'volt-field'; w.appendChild(__label(label));",
+  "  const i = document.createElement(kind === 'long' ? 'textarea' : 'input');",
+  "  if (kind !== 'long') i.type = { number: 'number', secret: 'password', phone: 'tel', email: 'email' }[kind] || 'text';",
+  "  if (kind === 'phone') i.autocomplete = 'tel'; if (kind === 'email') i.autocomplete = 'email'; if (kind === 'secret') i.autocomplete = 'off';",
+  "  i.value = get();",
+  "  i.addEventListener('input', () => { set(kind === 'number' ? (Number(i.value) || 0) : i.value); __changed(onChange); });",
+  "  w.appendChild(i); __add(w);",
+  "}",
+  "function __checkbox(label, get, set, onChange) {",
+  "  const w = document.createElement('label'); w.className = 'volt-check';",
+  "  const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!get();",
+  "  i.addEventListener('change', () => { set(i.checked); __changed(onChange); });",
+  "  w.append(i, document.createTextNode(String(label))); __add(w);",
+  "}",
+  "function __choose(label, options, get, set, onChange) {",
+  "  const w = document.createElement('div'); w.className = 'volt-choose';",
+  "  const t = __label(label); t.id = 'volt-c' + Math.random().toString(36).slice(2); w.appendChild(t);",
+  "  const row = document.createElement('div'); row.className = 'volt-options'; row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-labelledby', t.id);",
+  "  const mark = () => row.querySelectorAll('button').forEach((b) => { const on = b.dataset.v === String(get()); b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });",
+  "  for (const o of (Array.isArray(options) ? options : [options])) {",
+  "    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.textContent = String(o); b.dataset.v = String(o);",
+  "    b.addEventListener('click', () => { set(String(o)); mark(); __changed(onChange); });",
+  "    row.appendChild(b);",
+  "  }",
+  "  w.appendChild(row); mark(); __add(w);",
+  "}",
+  "function __slider(label, lo, hi, get, set, onChange) {",
+  "  const w = document.createElement('label'); w.className = 'volt-slider'; w.appendChild(__label(label));",
+  "  const r = document.createElement('div'); r.className = 'volt-slider-row';",
+  "  const i = document.createElement('input'); i.type = 'range'; i.min = lo; i.max = hi; i.value = get();",
+  "  const o = document.createElement('output'); o.textContent = i.value;",
+  "  i.addEventListener('input', () => { o.textContent = i.value; set(Number(i.value)); __changed(onChange); });",
+  "  r.append(i, o); w.appendChild(r); __add(w);",
+  "}",
+  "// confirm \"...\" -> a Yes/No popup; Enter means Yes, Escape (or leaving the page) means No",
+  "function __confirm(q, okOnly) {   // okOnly: the 'tell' popup, one OK button",
+  "  return new Promise((resolve) => {",
+  "    const bg = document.createElement('div'); bg.className = 'volt-modal';",
+  "    const box = document.createElement('div'); box.className = 'volt-modal-box'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');",
+  "    const p = document.createElement('p'); p.textContent = String(q); p.id = 'volt-q' + Math.random().toString(36).slice(2); box.setAttribute('aria-labelledby', p.id);",
+  "    const acts = document.createElement('div'); acts.className = 'volt-modal-actions';",
+  "    const no = document.createElement('button'); no.type = 'button'; no.className = 'volt-no'; no.textContent = 'No';",
+  "    const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'volt-yes'; yes.textContent = okOnly ? 'OK' : 'Yes';",
+  "    const before = document.activeElement;",
+  "    const done = (v) => { bg.remove(); removeEventListener('hashchange', cancel); document.removeEventListener('keydown', keys, true); if (before && before.focus) before.focus(); resolve(v); };",
+  "    const cancel = () => done(false);",
+  "    const keys = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(false); } else if (e.key === 'Tab') { e.preventDefault(); if (!okOnly) (document.activeElement === yes ? no : yes).focus(); } };",
+  "    yes.onclick = () => done(true); no.onclick = () => done(false);",
+  "    bg.addEventListener('mousedown', (e) => { if (e.target === bg) done(false); });",
+  "    if (okOnly) acts.append(yes); else acts.append(no, yes); box.append(p, acts); bg.appendChild(box); document.body.appendChild(bg);",
+  "    addEventListener('hashchange', cancel); document.addEventListener('keydown', keys, true);",
+  "    setTimeout(() => yes.focus(), 0);",
+  "  });",
+  "}",
+  "// theme main, ink, accent - the three brand colours",
+  "function __theme(main, ink, accent) {",
+  "  const lum = (c) => { const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(c).trim()); if (!m) return 0.5; let h = m[1]; if (h.length === 3) h = h.replace(/./g, '$&$&'); const v = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4))); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };",
+  "  const r = document.documentElement.style;",
+  "  r.setProperty('--volt-main', String(main)); r.setProperty('--volt-ink', String(ink)); r.setProperty('--volt-accent', String(accent));",
+  "  // text on accent buttons: whichever of ink/white reads better",
+  "  r.setProperty('--volt-on-accent', lum(accent) > 0.4 ? String(ink) : '#ffffff');",
+  "  r.colorScheme = lum(main) > 0.4 ? 'light' : 'dark';",
+  "  document.body.classList.add('volt-themed');",
+  "}",
+];
+
 // The look of #html pages before any of your own CSS
 const HTML_CSS = `  :root { color-scheme: light dark; }
   body { margin: 0; font: 17px/1.55 system-ui, "Segoe UI", sans-serif; background: #f6f7fb; color: #1d2130; }
@@ -1256,6 +1522,30 @@ const VOLT3D_SRC = () => fs.readFileSync(path.join(__dirname, '..', 'lib', 'volt
 const VOLT3D_ANIME_SRC = () => fs.readFileSync(path.join(__dirname, '..', 'lib', 'volt3d-anime.js'), 'utf8');
 
 // Helpers for #html games, added to the page only when it uses canvas
+// save / saved: values kept in this browser (localStorage). Part of the game
+// runtime, and also added on its own to ordinary pages that use them.
+const STORE_RUNTIME = [
+  "function __saveKey(k) { return 'volt:' + (window.__voltSaveId || location.pathname) + ':' + String(k); }",
+  "function __save(k, v) { try { localStorage.setItem(__saveKey(k), JSON.stringify(v)); } catch (e) { /* storage blocked: skip */ } }",
+  "function __saved(k, d) {",
+  "  try {",
+  "    let s = localStorage.getItem(__saveKey(k));",
+  "    if (s == null && window.__voltSaveId) {   // first run of a new upload: adopt the saves an older upload left behind",
+  "      if (window.__voltOld === undefined) {",
+  "        window.__voltOld = null;",
+  "        const tail = ':' + window.__voltSaveId;",
+  "        for (let n = 0; n < localStorage.length && !window.__voltOld; n++) {",
+  "          const key = localStorage.key(n);",
+  "          if (key.indexOf('volt:') === 0 && key.slice(-tail.length) === tail && key !== __saveKey(window.__voltSaveId)) window.__voltOld = key.slice(0, key.length - window.__voltSaveId.length);",
+  "        }",
+  "      }",
+  "      if (window.__voltOld) { s = localStorage.getItem(window.__voltOld + String(k)); if (s != null) localStorage.setItem(__saveKey(k), s); }",
+  "    }",
+  "    return s == null ? d : JSON.parse(s);",
+  "  } catch (e) { return d; }",
+  "}",
+];
+
 const GAME_RUNTIME = [
   "// ---- Volt game runtime: canvas, images, sprites, text, keys, sound ----",
   "let __cv = null, __cx = null, __W = 0, __H = 0, __camX = 0, __camY = 0;",
@@ -1690,25 +1980,7 @@ const GAME_RUNTIME = [
   "}",
   "// save \"best\", 120 and saved(\"best\", 0): values kept in this browser between visits",
   "// a game can set window.__voltSaveId so its saves survive being re-uploaded under a new path (itch.io gives every upload its own folder)",
-  "function __saveKey(k) { return 'volt:' + (window.__voltSaveId || location.pathname) + ':' + String(k); }",
-  "function __save(k, v) { try { localStorage.setItem(__saveKey(k), JSON.stringify(v)); } catch (e) { /* storage blocked: skip */ } }",
-  "function __saved(k, d) {",
-  "  try {",
-  "    let s = localStorage.getItem(__saveKey(k));",
-  "    if (s == null && window.__voltSaveId) {   // first run of a new upload: adopt the saves an older upload left behind",
-  "      if (window.__voltOld === undefined) {",
-  "        window.__voltOld = null;",
-  "        const tail = ':' + window.__voltSaveId;",
-  "        for (let n = 0; n < localStorage.length && !window.__voltOld; n++) {",
-  "          const key = localStorage.key(n);",
-  "          if (key.indexOf('volt:') === 0 && key.slice(-tail.length) === tail && key !== __saveKey(window.__voltSaveId)) window.__voltOld = key.slice(0, key.length - window.__voltSaveId.length);",
-  "        }",
-  "      }",
-  "      if (window.__voltOld) { s = localStorage.getItem(window.__voltOld + String(k)); if (s != null) localStorage.setItem(__saveKey(k), s); }",
-  "    }",
-  "    return s == null ? d : JSON.parse(s);",
-  "  } catch (e) { return d; }",
-  "}",
+  ...STORE_RUNTIME,
   "// music \"e5 g5 a5 _ -\", \"a2 - e2 -\" tempo 140: a looping chiptune (square melody, triangle bass)",
   "// each word is one step (an eighth note): a note like c4 or f#5, - for a rest, _ to hold the note before",
   "const __NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };",
@@ -1937,6 +2209,11 @@ function generate(ast, target = 'cpp', options = {}) {
   let usesStepper = false;
   let usesForever = false;
   let usesGame = false;         // canvas, sprites, held keys ... (#html)
+  let usesPicTable = false;     // 'picture' with a worked-out file name
+  const picFiles = new Map();   // picture files named in quotes, for that lookup
+  let usesWeb = false;          // pages, menus, form fields, popups, pictures, theme (#html)
+  let usesPages = false;
+  let usesStore = false;        // save / saved without the rest of the game runtime
   let uses3d = false;           // world3d, block3d ... (#html): adds Three.js
   const models = new Map();     // name -> Model3d node (.glb files)
   const images = new Map();     // name -> Image node
@@ -2118,7 +2395,7 @@ function generate(ast, target = 'cpp', options = {}) {
       case 'Member': return floatFields.has(e.field) ? 'float' : 'any';
       case 'StructLit': return 'any';
       case 'Call':
-        if (['text', 'upper', 'lower', 'part', 'join', 'readFile', 'envVar', 'fetchText'].includes(e.name)) return 'text';
+        if (['text', 'upper', 'lower', 'trim', 'part', 'join', 'readFile', 'envVar', 'fetchText'].includes(e.name)) return 'text';
         if (e.name === 'split') return 'list';
         if (['sin', 'cos'].includes(e.name)) return 'float';
         if (e.name === 'saved') return e.args[1] && e.args[1].kind === 'List' ? 'list' : 'any';
@@ -2271,6 +2548,10 @@ function generate(ast, target = 'cpp', options = {}) {
         return { code: String(e.value), type: 'bool' };
 
       case 'String':
+        if (html && /^[\w\- ./]+\.(png|jpe?g|gif|webp|svg)$/i.test(e.value) && !picFiles.has(e.value)) {
+          const dirs = [options.baseDir, ...(options.extraDirs || [])].filter(Boolean);
+          if (dirs.some((d) => fs.existsSync(path.resolve(d, e.value)))) picFiles.set(e.value, e.line);
+        }
         return { code: strLit(e.value), type: 'text' };
 
       case 'Uptime':
@@ -2280,6 +2561,9 @@ function generate(ast, target = 'cpp', options = {}) {
         help('ms');
         return { code: '_ms()', type: 'num' };
 
+      case 'Confirm':
+        htmlOnly("'confirm'", e.line); usesWeb = true;
+        return { code: `(await __confirm(${bare(genExpr(e.prompt).code)}))`, type: 'bool' };
       case 'Ask': {
         if (cpp) throw new VoltError("'ask' needs a keyboard, so it doesn't work in #c++. Try #python, #ruby, #js or #html", e.line);
         const q = genExpr(e.prompt).code;
@@ -2560,6 +2844,11 @@ function generate(ast, target = 'cpp', options = {}) {
           if (js) return { code: `String(${a}).to${e.name === 'upper' ? 'Upper' : 'Lower'}Case()`, type: 'text' };
           return { code: `${cppHelper(e.name)}(String(${a}))`, type: 'text', obj: true };
         }
+        case 'trim':   // trim("  hi ") -> "hi": spaces off both ends
+          if (py) return { code: `str(${a}).strip()`, type: 'text' };
+          if (rb) return { code: `(${a}).to_s.strip`, type: 'text' };
+          if (js) return { code: `String(${a}).trim()`, type: 'text' };
+          return { code: `${cppHelper('trim')}(String(${a}))`, type: 'text', obj: true };
         case 'contains':
           if (args[0].type === 'list') {
             if (py) return { code: `(${b} in ${a})`, type: 'bool' };
@@ -2601,7 +2890,7 @@ function generate(ast, target = 'cpp', options = {}) {
           return { code: `(((${a}) > 0) - ((${a}) < 0))`, type: 'num' };
         // saved("best", 0) -> what 'save' stored, or the default      (#html)
         case 'saved':
-          gameOnly("'saved'", e.line);
+          htmlOnly("'saved'", e.line); usesStore = true;
           return { code: `__saved(${a}, ${b})`, type: args[1].type === 'list' ? 'list' : 'any' };
         // 3D (#html): block3d(x, y, z, w, h, d, "#color") -> id      lamp3d(x, y, z, "#color", power, range) -> id
         case 'block3d':
@@ -2724,6 +3013,9 @@ function generate(ast, target = 'cpp', options = {}) {
           nodeOnly("'envVar'", e.line);
           return { code: `(process.env[${a}] || "")`, type: 'text' };
         // fetchText(url) -> downloads a URL and returns its text      (#js and #html)
+        case 'clock':
+          jsOnly("'clock'", e.line);
+          return { code: `new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })`, type: 'text' };
         case 'fetchText':
           jsOnly("'fetchText'", e.line);
           return { code: `(await (await fetch(${a})).text())`, type: 'text' };
@@ -3087,6 +3379,72 @@ function generate(ast, target = 'cpp', options = {}) {
         return [`${p}__onKey(${strLit(s.key)}, async () => {`, ...body, `${p}});`];
       }
 
+      // ---- website building (#html) ----
+      case 'Page': {
+        htmlOnly("'page'", s.line); usesWeb = true; usesPages = true;
+        const body = genBlock(s.body, depth + 1);
+        return [`${p}__page(${bare(genExpr(s.name).code)}, async () => {`, ...body, `${p}});`];
+      }
+      case 'Go':
+        htmlOnly("'go'", s.line); usesWeb = true;
+        return [`${p}__go(${bare(genExpr(s.target).code)});`];
+      case 'Tell':
+        htmlOnly("'tell'", s.line); usesWeb = true;
+        return [`${p}await __confirm(${bare(genExpr(s.value).code)}, true);`];
+      case 'Heading':
+        htmlOnly("'heading'", s.line); usesWeb = true;
+        return [`${p}__heading(${bare(genExpr(s.value).code)});`];
+      case 'Menu':
+        htmlOnly("'menu'", s.line); usesWeb = true;
+        return [`${p}__menu([${s.items.map((e) => bare(genExpr(e).code)).join(', ')}]);`];
+      case 'Theme':
+        htmlOnly("'theme'", s.line); usesWeb = true;
+        return [`${p}__theme(${s.colors.map((e) => bare(genExpr(e).code)).join(', ')});`];
+      case 'Picture': {
+        htmlOnly("'picture'", s.line); usesWeb = true;
+        if (s.src) {
+          // the name is only known while the page runs, so every picture file named
+          // anywhere in the program (in quotes) is packed in and looked up by name
+          usesPicTable = true;
+          const alt = s.alt ? bare(genExpr(s.alt).code) : 'null';
+          return [`${p}__pic(${bare(genExpr(s.src).code)}, ${alt});`];
+        }
+        const src = /^(https?:|data:)/i.test(s.file) ? s.file : embedFile(s.file, s.line, MIME, 'a picture', '.png, .jpg, .gif, .webp or .svg');
+        const alt = s.alt ? bare(genExpr(s.alt).code) : strLit(s.file.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '));
+        return [`${p}__picture(${strLit(src)}, ${alt});`];
+      }
+      case 'WebBox': {
+        htmlOnly(`'${s.box}'`, s.line); usesWeb = true;
+        const body = genBlock(s.body, depth + 1);
+        return [`${p}await __wbox(${strLit(s.box)}, async () => {`, ...body, `${p}}${s.cols ? `, ${s.cols}` : ''});`];
+      }
+      case 'Field': case 'Checkbox': case 'Choose': case 'Slider': {
+        const word = { Field: 'field', Checkbox: 'checkbox', Choose: 'choose', Slider: 'slider' }[s.kind];
+        htmlOnly(`'${word}'`, s.line); usesWeb = true;
+        const v = lookupVar(s.name);
+        if (!v) {
+          const example = s.kind === 'Checkbox' ? 'false' : s.kind === 'Slider' ? '0' : '""';
+          throw new VoltError(`'${word} ${s.name}' needs a variable to keep the answer in. Make it first with: let ${s.name} = ${example}`, s.line);
+        }
+        if (pins.has(s.name) || funcs.has(s.name)) throw new VoltError(`'${s.name}' isn't a variable`, s.line);
+        const ref = v.top ? global(s.name) : s.name;
+        const isNum = v.type === 'num' || v.type === 'bool';
+        if ((s.kind === 'Choose') && isNum) throw new VoltError(`'choose ${s.name}' keeps the chosen text, so '${s.name}' must hold text - like: let ${s.name} = ""`, s.line);
+        if (s.kind === 'Slider' && v.type === 'text') throw new VoltError(`'slider ${s.name}' keeps a number, so '${s.name}' must hold a number - like: let ${s.name} = 0`, s.line);
+        const get = `() => ${ref}`;
+        const set = `(__v) => { ${ref} = __v; }`;
+        const label = bare(genExpr(s.label).code);
+        const onChange = s.body ? [`async () => {`, ...genBlock(s.body, depth + 1), `${p}}`] : ['null'];
+        const tail = onChange.length === 1 ? `${onChange[0]});` : null;
+        let head;
+        if (s.kind === 'Field') head = `__field(${label}, ${get}, ${set}, ${strLit(isNum ? 'number' : (s.style || 'text'))}, `;
+        else if (s.kind === 'Checkbox') head = `__checkbox(${label}, ${get}, ${set}, `;
+        else if (s.kind === 'Choose') head = `__choose(${label}, ${bare(genExpr(s.options).code)}, ${get}, ${set}, `;
+        else head = `__slider(${label}, ${bare(genNumber(s.lo, "'from'"))}, ${bare(genNumber(s.hi, "'to'"))}, ${get}, ${set}, `;
+        if (tail) return [`${p}${head}${tail}`];
+        return [`${p}${head}${onChange[0]}`, ...onChange.slice(1, -1), `${onChange[onChange.length - 1]});`];
+      }
+
       case 'Button': {
         htmlOnly("'button'", s.line);
         const label = bare(genExpr(s.label).code);
@@ -3422,7 +3780,7 @@ function generate(ast, target = 'cpp', options = {}) {
       }
 
       case 'Save':
-        gameOnly("'save'", s.line);
+        htmlOnly("'save'", s.line); usesStore = true;
         return [`${p}__save(${bare(genExpr(s.key).code)}, ${bare(genExpr(s.value).code)});`];
 
       case 'Touchpad': {
@@ -3652,6 +4010,7 @@ function generate(ast, target = 'cpp', options = {}) {
     'async function __main() {',
     ...(images.size || models.size ? ['  await Promise.all(__imgs);   // wait for the pictures to load'] : []),
     ...setupLines,
+    ...(usesPages ? ['  __route();   // show the page in the address (#order) or the first page'] : []),
     ...(loopLines.length
       ? ['  // runs forever', '  while (true) {', ...loopLines, `    await __sleep(${usesForever ? 0 : 5});`, '  }']
       : []),
@@ -3686,9 +4045,13 @@ function generate(ast, target = 'cpp', options = {}) {
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<title>Volt page</title>',
     '<style>',
+    // @import must come before every other rule or the browser ignores it,
+    // so a font pulled in with '## @import url(...)' goes first
+    ...cssLines.filter((l) => /^\s*@import\b/i.test(l)).map((l) => `  ${l}`),
     HTML_CSS,
     ...(usesGame ? [GAME_CSS] : []),
-    ...(cssLines.length ? ['  /* your CSS (## lines) */', ...cssLines.map((l) => `  ${l}`)] : []),
+    ...(usesWeb ? [WEB_CSS] : []),
+    ...(cssLines.some((l) => !/^\s*@import\b/i.test(l)) ? ['  /* your CSS (## lines) */', ...cssLines.filter((l) => !/^\s*@import\b/i.test(l)).map((l) => `  ${l}`)] : []),
     '</style>',
     '</head>',
     '<body>',
@@ -3698,16 +4061,16 @@ function generate(ast, target = 'cpp', options = {}) {
     "const __out = document.getElementById('volt');",
     'const __start = Date.now();',
     "const __sleep = (ms) => new Promise((resolve, reject) => setTimeout(() => (__stopped ? reject(__STOP) : resolve()), ms));",
-    "function __add(el) { __out.appendChild(el); return el; }",
+    "function __add(el) { (typeof __target !== 'undefined' && __target ? __target : __out).appendChild(el); return el; }",
     "function __print(v) { const d = document.createElement('div'); d.className = 'volt-line'; d.textContent = String(v); __add(d); }",
     "function __html(v) { const d = document.createElement('div'); d.className = 'volt-html'; d.innerHTML = String(v); __add(d); }",
     "let __showEl = null;",
-    "function __show(v) { if (!__showEl) { __showEl = document.createElement('div'); __showEl.className = 'volt-show'; __add(__showEl); } __showEl.textContent = String(v); }",
+    "function __show(v) { if (!__showEl || !__showEl.isConnected) { __showEl = document.createElement('div'); __showEl.className = 'volt-show'; __add(__showEl); } __showEl.textContent = String(v); }",
     "function __clear() { __out.querySelectorAll('.volt-line, .volt-html, .volt-answer, .volt-error').forEach((el) => el.remove()); }",
     "let __stopped = false;",
     "const __STOP = { stop: true };",
     "function __stop() { __stopped = true; throw __STOP; }",
-    "function __title(v) { document.title = String(v); const h = document.createElement('h1'); h.textContent = String(v); __add(h); }",
+    "function __title(v) { document.title = String(v); if (typeof __siteTitle !== 'undefined' && !__siteTitle) __siteTitle = String(v); const h = document.createElement('h1'); h.textContent = String(v); __add(h); }",
     "function __error(e) { if (e === __STOP) return; console.error(e); const d = document.createElement('div'); d.className = 'volt-error'; d.textContent = 'Error: ' + (e && e.message ? e.message : e); __add(d); }",
     '// Key presses: "k", "space", "up", "enter" ... ("any" means every key)',
     "const __keys = [];",
@@ -3734,7 +4097,13 @@ function generate(ast, target = 'cpp', options = {}) {
     '    __add(f); setTimeout(() => i.focus(), 0);   // after the key that opened it, so that key isn\'t typed in',
     '  });',
     '}',
-    ...(usesGame ? GAME_RUNTIME : []),
+    ...(usesGame ? GAME_RUNTIME : (usesStore ? STORE_RUNTIME : [])),
+    ...(usesWeb ? WEB_RUNTIME : []),
+    ...(usesPicTable ? [
+      `const __picFiles = { ${[...picFiles].map(([f, line]) => `${strLit(f)}: ${strLit(embedFile(f, line, MIME, 'a picture', '.png, .jpg, .gif, .webp or .svg'))}`).join(', ')} };`,
+      "// a packed-in picture, or a web address; no alt text given -> made from the file name",
+      "function __pic(f, alt) { f = String(f); __picture(__picFiles[f] || f, alt != null ? alt : f.replace(/^.*[\\\\/]/, '').replace(/\\.[^.]+$/, '').replace(/[-_]+/g, ' ')); }",
+    ] : []),
     ...(uses3d ? [THREE_SRC(), VOLT3D_SRC(), VOLT3D_ANIME_SRC()] : []),
     ...block(topLines),
     ...(dbg ? [DEBUG_RUNTIME(options.breakpoints)] : []),
