@@ -1265,6 +1265,18 @@ window.addEventListener('message', (ev) => {
         .catch((err) => reply({ type: 'gameDataSaved', req: m.req, ok: false, error: err.message }));
       break;
     case 'getSource': reply({ type: 'source', req: m.req, source: state.entryDoc?.cm.getValue() || editor.getValue() }); break;
+    // AI assistant (ai/assistant.js, main process) - a small local model
+    // downloaded once, never an external API call.
+    case 'aiStatus':
+      api.aiStatus().then((status) => reply({ type: 'aiStatus', req: m.req, ...status }));
+      break;
+    case 'aiDownload':
+      api.aiDownload().then((result) => reply({ type: 'aiDownloaded', req: m.req, ...result }));
+      break;
+    case 'aiGenerate':
+      api.aiGenerate(String(m.name || ''), String(m.description || ''))
+        .then((result) => reply({ type: 'aiGenerated', req: m.req, ...result }));
+      break;
     case 'openScript': openWorldStudioScript(entry, m, reply); break;
     // A panel (World Studio's model import, a future UI editor's image
     // import) hands over raw bytes it already read with its own file
@@ -1388,6 +1400,16 @@ window.addEventListener('message', (ev) => {
       editor.refresh(); output.refresh();
       break;
     }
+  }
+});
+
+// Download progress for the AI assistant comes from the main process, not
+// from a panel asking - broadcast it to every open panel so whichever one
+// (there's only ever the ai-assistant panel today) started the download can
+// show it; the others just ignore a message type they don't recognize.
+api.onAiDownloadProgress(({ pct }) => {
+  for (const panel of panelTabEls) {
+    if (panel.frame) { try { panel.frame.contentWindow.postMessage({ voltHost: 1, type: 'aiDownloadProgress', pct }, '*'); } catch { /* frame went away */ } }
   }
 });
 

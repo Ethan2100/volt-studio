@@ -75,6 +75,11 @@ contextBridge.exposeInMainWorld('volt', {
   pluginsPanelUrl: (opts) => ipcRenderer.invoke('plugins:panelUrl', opts),
 
   // events from the main process
+  aiStatus: () => ipcRenderer.invoke('ai:status'),
+  aiDownload: () => ipcRenderer.invoke('ai:download'),
+  aiGenerate: (name, description) => ipcRenderer.invoke('ai:generate', { name, description }),
+  onAiDownloadProgress: on('ai:downloadProgress'),
+
   onConsole: on('console'),
   onMenu: on('menu'),
   onMonitorData: on('monitor:data'),

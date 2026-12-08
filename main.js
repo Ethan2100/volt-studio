@@ -13,6 +13,7 @@ const volt = require('./compiler/volt.js');
 const { MicroPythonUploader } = require('./lib/micropython.js');
 const pluginsLib = require('./lib/plugins.js');
 const projectFiles = require('./lib/project-files.js');
+const aiAssistant = require('./ai/assistant.js');
 
 let SerialPort = null;
 try { ({ SerialPort } = require('serialport')); } catch (e) { console.error('serialport not available:', e.message); }
@@ -427,6 +428,37 @@ ipcMain.handle('examples:list', () => {
 });
 
 ipcMain.handle('docs:reference', () => fs.readFileSync(path.join(__dirname, 'docs', 'REFERENCE.md'), 'utf8'));
+
+// ---------------------------------------------------------------------
+//  AI assistant - a small local model (downloaded once, never an external
+//  API call) that writes simple Volt websites. See ai/assistant.js.
+// ---------------------------------------------------------------------
+let aiDownloading = false;
+ipcMain.handle('ai:status', () => ({
+  downloaded: aiAssistant.isModelDownloaded(app.getPath('userData')),
+  downloading: aiDownloading,
+}));
+ipcMain.handle('ai:download', async () => {
+  if (aiDownloading) return { ok: false, error: 'A download is already in progress.' };
+  if (aiAssistant.isModelDownloaded(app.getPath('userData'))) return { ok: true };
+  aiDownloading = true;
+  try {
+    await aiAssistant.downloadModel(app.getPath('userData'), (pct) => send('ai:downloadProgress', { pct }));
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    aiDownloading = false;
+  }
+});
+ipcMain.handle('ai:generate', async (e, { name, description }) => {
+  try {
+    const code = await aiAssistant.generateSite({ userDataPath: app.getPath('userData'), name, description });
+    return { ok: true, code };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 
 // ---------------------------------------------------------------------
 //  Plugins / addons

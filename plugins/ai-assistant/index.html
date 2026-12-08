@@ -1,0 +1,172 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AI Assistant</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e15;--panel:#141a26;--panel2:#1b2330;--panel3:#212b3c;--line:#2a3344;--line2:#3c4a63;--text:#e7ecf6;--muted:#8695ab;--accent:#ffd23f;--accent2:#7db8ff;--danger:#ff6b7d;--radius:8px;--radius-sm:5px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header{padding:14px 16px 10px;border-bottom:1px solid var(--line);flex:none}
+header h1{font-size:14px;margin:0 0 4px;font-weight:700}
+header p{margin:0;color:var(--muted);font-size:12px}
+main{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:4px}
+input,textarea{width:100%;background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px 9px;color:var(--text);font:inherit;resize:vertical}
+input:focus,textarea:focus{outline:none;border-color:var(--line2)}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius-sm);color:var(--text);padding:8px 14px;font:inherit;cursor:pointer}
+button:hover:not(:disabled){background:var(--panel3)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1b1600;font-weight:600}
+button.primary:hover:not(:disabled){background:#ffdc66}
+.row{display:flex;gap:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.muted{color:var(--muted);font-size:12px}
+#progWrap{display:none;margin-top:10px}
+#progBar{height:6px;border-radius:4px;background:#0c0f17;border:1px solid var(--line);overflow:hidden}
+#progFill{height:100%;width:0%;background:var(--accent);transition:width .15s}
+#progLabel{margin-top:6px;font-size:11px;color:var(--muted)}
+pre{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-sm);padding:10px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:280px;overflow:auto}
+#toast{position:fixed;left:16px;right:16px;bottom:14px;background:var(--panel3);border:1px solid var(--line2);border-radius:var(--radius-sm);padding:9px 12px;display:none;font-size:12px}
+#toast.err{border-color:var(--danger);color:#ffb3bf}
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line2);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Assistant</h1>
+  <p>Describe a simple one-page site and it writes real Volt code - runs entirely on your computer, no account or internet needed after the first download.</p>
+</header>
+<main>
+
+  <div id="downloadCard" class="card" style="display:none">
+    <div class="muted" style="margin-bottom:8px">The assistant's model (about 1.1GB) hasn't been downloaded yet. This happens once - after that, everything runs offline on this computer.</div>
+    <button class="primary" id="btnDownload">Download AI assistant (~1.1GB)</button>
+    <div id="progWrap">
+      <div id="progBar"><div id="progFill"></div></div>
+      <div id="progLabel">Starting download...</div>
+    </div>
+  </div>
+
+  <div id="formCard" class="card" style="display:none">
+    <label>Site name</label>
+    <input id="inName" placeholder="e.g. Ember &amp; Oak">
+    <div style="height:10px"></div>
+    <label>What is it?</label>
+    <textarea id="inDesc" rows="2" placeholder="e.g. a cozy coffee shop with a warm, earthy feel"></textarea>
+    <div style="height:12px"></div>
+    <button class="primary" id="btnGenerate">Generate</button>
+  </div>
+
+  <div id="resultCard" class="card" style="display:none">
+    <label>Generated Volt code</label>
+    <pre id="resultCode"></pre>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="btnInsert">Use this as my program</button>
+      <button id="btnRegenerate">Regenerate</button>
+    </div>
+    <div id="confirmRow" class="row" style="margin-top:10px;display:none">
+      <span class="muted" style="align-self:center;flex:1">This replaces everything in the current file - undo (Ctrl+Z) brings it back.</span>
+      <button class="primary" id="btnConfirmInsert">Replace it</button>
+      <button id="btnCancelInsert">Cancel</button>
+    </div>
+  </div>
+
+</main>
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const host = { req: 1, waiting: new Map() };
+function toHost(type, extra) { try { parent.postMessage(Object.assign({ voltPanel: 1, type }, extra || {}), '*'); } catch (e) { /* no host */ } }
+function ask(type, extra) {
+  return new Promise((resolve) => {
+    const req = host.req++;
+    host.waiting.set(req, resolve);
+    toHost(type, Object.assign({ req }, extra || {}));
+  });
+}
+let toastTimer = 0;
+function toast(msg, err) {
+  const t = $('toast'); t.textContent = msg; t.className = err ? 'err' : ''; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, err ? 5600 : 2600);
+}
+
+window.addEventListener('message', (e) => {
+  const m = e.data; if (!m || m.voltHost !== 1) return;
+  if (m.type === 'hello') { checkStatus(); }
+  if (host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
+  if (m.type === 'aiDownloadProgress') {
+    $('progWrap').style.display = 'block';
+    const pct = Math.round((m.pct || 0) * 100);
+    $('progFill').style.width = pct + '%';
+    $('progLabel').textContent = pct < 100 ? `Downloading... ${pct}%` : 'Finishing up...';
+  }
+});
+
+async function checkStatus() {
+  const status = await ask('aiStatus');
+  if (status.downloaded) {
+    $('downloadCard').style.display = 'none';
+    $('formCard').style.display = 'block';
+  } else {
+    $('downloadCard').style.display = 'block';
+    $('formCard').style.display = 'none';
+  }
+}
+
+$('btnDownload').addEventListener('click', async () => {
+  $('btnDownload').disabled = true;
+  $('btnDownload').textContent = 'Downloading...';
+  $('progWrap').style.display = 'block';
+  const result = await ask('aiDownload');
+  if (result.ok) {
+    toast('AI assistant downloaded.');
+    checkStatus();
+  } else {
+    toast(result.error || 'Download failed.', true);
+    $('btnDownload').disabled = false;
+    $('btnDownload').textContent = 'Download AI assistant (~1.1GB)';
+  }
+});
+
+let lastCode = '';
+async function generate() {
+  const name = $('inName').value.trim();
+  const description = $('inDesc').value.trim();
+  if (!name) { toast('Give the site a name first.', true); return; }
+  $('btnGenerate').disabled = true;
+  $('btnGenerate').innerHTML = '<span class="spinner"></span>Generating...';
+  $('resultCard').style.display = 'none';
+  const result = await ask('aiGenerate', { name, description });
+  $('btnGenerate').disabled = false;
+  $('btnGenerate').textContent = 'Generate';
+  if (!result.ok) { toast(result.error || 'Could not generate a site.', true); return; }
+  lastCode = result.code;
+  $('resultCode').textContent = lastCode;
+  $('resultCard').style.display = 'block';
+}
+$('btnGenerate').addEventListener('click', generate);
+$('btnRegenerate').addEventListener('click', () => { $('confirmRow').style.display = 'none'; generate(); });
+// This writes a whole new, standalone one-page program - not a snippet
+// added to an existing game like UI Maker's pieces are - so it fully
+// replaces the current file's content (the 'replace' message, a single
+// undo step) rather than pasting alongside whatever's already there.
+// The iframe is sandboxed with no native confirm()/alert(), so this asks
+// inline instead of relying on a browser dialog.
+$('btnInsert').addEventListener('click', () => {
+  if (!lastCode) return;
+  $('confirmRow').style.display = 'flex';
+});
+$('btnCancelInsert').addEventListener('click', () => { $('confirmRow').style.display = 'none'; });
+$('btnConfirmInsert').addEventListener('click', () => {
+  if (!lastCode) return;
+  toHost('replace', { code: lastCode });
+  $('confirmRow').style.display = 'none';
+  toast('Your file now has this site - Ctrl+Z undoes it.');
+});
+
+toHost('hello');
+</script>
+</body>
+</html>
