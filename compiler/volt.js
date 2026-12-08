@@ -1845,6 +1845,58 @@ function bare(code) {
   return code.slice(1, -1);
 }
 
+// The debug runtime added to a debug build (see `dbg` in generate). The page
+// reports a pause with a tagged console message, which Volt Studio's main
+// process picks up from the preview window; Volt Studio resumes it by
+// calling window.__voltDbgResume(...) in the page. While paused, every
+// other piece of the program (frame callbacks, timers) waits too.
+function DEBUG_RUNTIME(breakpoints) {
+  const bps = JSON.stringify((breakpoints || []).map((b) => [String(b.file || ''), Number(b.line) || 0]));
+  return `const __dbgS = { mode: 'run', bps: ${bps}, stack: [], target: 0, paused: false, gate: null, open: null, resume: null, last: null };
+function __dbgSame(a, b) { a = String(a).replace(/\\\\/g, '/').replace(/^\\.\\//, ''); b = String(b).replace(/\\\\/g, '/').replace(/^\\.\\//, ''); return a === b || (a && b && (a.endsWith('/' + b) || b.endsWith('/' + a))); }
+function __dbgSer(v, depth) {
+  if (v === null || v === undefined) return String(v);
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (typeof v === 'string') return JSON.stringify(v.length > 200 ? v.slice(0, 200) + '…' : v);
+  if (typeof v === 'function') return 'function';
+  if ((depth || 0) > 2) return Array.isArray(v) ? '[…]' : '{…}';
+  if (Array.isArray(v)) return '[' + v.slice(0, 20).map((x) => __dbgSer(x, (depth || 0) + 1)).join(', ') + (v.length > 20 ? ', … ' + v.length + ' items' : '') + ']';
+  if (typeof v === 'object') { try { const k = Object.keys(v).slice(0, 12); return '{ ' + k.map((n) => n + ': ' + __dbgSer(v[n], (depth || 0) + 1)).join(', ') + (Object.keys(v).length > 12 ? ', …' : '') + ' }'; } catch (e) { return '{…}'; } }
+  return String(v);
+}
+function __dbgSend(o) { try { console.debug('\\u0001VOLTDBG' + JSON.stringify(o)); } catch (e) { /* unserialisable - skip */ } }
+function __dbgEnter(name, file, line) { __dbgS.stack.push({ name, file, line }); }
+function __dbgExit() { __dbgS.stack.pop(); }
+async function __dbg(file, line, vars) {
+  const S = __dbgS;
+  while (S.paused) await S.gate;
+  S.last = { file, line };
+  let stop = S.mode === 'pause' || S.mode === 'into'
+    || (S.mode === 'over' && S.stack.length <= S.target)
+    || (S.mode === 'out' && S.stack.length < S.target);
+  if (!stop) for (const b of S.bps) if (b[1] === line && __dbgSame(b[0], file)) { stop = true; break; }
+  if (!stop) return;
+  let v = { l: {}, g: {} };
+  try { v = vars(); } catch (e) { /* a value can't be read yet */ }
+  const ser = (o) => { const out = {}; for (const k of Object.keys(o || {})) out[k] = __dbgSer(o[k]); return out; };
+  S.paused = true; S.gate = new Promise((r) => { S.open = r; });
+  __dbgSend({ type: 'paused', file, line, locals: ser(v.l), globals: ser(v.g), stack: S.stack.slice().reverse().map((f) => ({ name: f.name, file: f.file, line: f.line })) });
+  const cmd = await new Promise((r) => { S.resume = r; });
+  S.mode = cmd === 'continue' ? 'run' : cmd; S.target = S.stack.length;
+  S.paused = false; const open = S.open; S.open = null; open();
+  __dbgSend({ type: 'running' });
+}
+window.__voltDbgResume = (cmd) => { const r = __dbgS.resume; __dbgS.resume = null; if (r) r(cmd); return !!r; };
+window.__voltDbgPause = () => { if (!__dbgS.paused) __dbgS.mode = 'pause'; };
+window.__voltDbgSetBreakpoints = (list) => { __dbgS.bps = (list || []).map((b) => [String(b.file || ''), Number(b.line) || 0]); };
+window.addEventListener('error', (e) => { const L = __dbgS.last; __dbgSend({ type: 'error', message: String(e.message || e.error || 'Error'), file: L ? L.file : '', line: L ? L.line : 0 }); });
+window.addEventListener('unhandledrejection', (e) => { const L = __dbgS.last; const r = e.reason; __dbgSend({ type: 'error', message: String(r && r.message ? r.message : r), file: L ? L.file : '', line: L ? L.line : 0 }); });
+// The program's own error handler catches errors from the main program and
+// buttons - report those too, at the last line that ran.
+if (typeof __error === 'function') { const __dbgOrigError = __error; __error = function (e) { if (typeof __STOP === 'undefined' || e !== __STOP) { const L = __dbgS.last; __dbgSend({ type: 'error', message: String(e && e.message ? e.message : e), file: L ? L.file : '', line: L ? L.line : 0 }); } return __dbgOrigError(e); }; }
+__dbgSend({ type: 'started' });`;
+}
+
 function generate(ast, target = 'cpp', options = {}) {
   const T = TARGETS[target];
   if (!T) throw new Error(`Compiler bug: unknown target ${target}`);
@@ -1856,6 +1908,12 @@ function generate(ast, target = 'cpp', options = {}) {
   const micro = target === 'micropython';
   const html = target === 'html';
   const node = target === 'js';
+  // Debug builds (#html only): a pause hook before every statement, so
+  // Volt Studio can stop at breakpoints, step, and show variables. The
+  // hook knows each statement's real file and line (imports included).
+  const dbg = !!(options.debug && html);
+  const lineMap = options.lineMap || null;
+  const where = (line) => { const at = lineMap && lineMap[line - 1]; return at ? [at.file || '', at.line] : ['', line]; };
 
   const IND = py ? '    ' : '  ';                  // Python uses 4 spaces
   const END = cpp || js ? ';' : '';                 // C++ and JS lines end with ;
@@ -2725,10 +2783,22 @@ function generate(ast, target = 'cpp', options = {}) {
   };
   const close = (depth) => (py ? [] : [`${pad(depth)}${rb ? 'end' : '}'}`]);
 
+  // () => ({ l: {locals declared so far}, g: {top-level variables} }) -
+  // only names already declared at this point, so reading them can't hit
+  // a not-yet-initialised `let`.
+  function dbgVars() {
+    const g = [...scopes[0].keys()].map((n) => `${n}: ${n}`);
+    const l = []; const seen = new Set();
+    for (let i = scopes.length - 1; i >= 1; i--) for (const n of scopes[i].keys()) if (!seen.has(n)) { seen.add(n); l.push(`${n}: ${n}`); }
+    return `() => ({ l: { ${l.join(', ')} }, g: { ${g.join(', ')} } })`;
+  }
   function genBlock(stmts, depth, params = [], paramType = null) {
     scopes.push(new Map(params.map((p) => [p, paramType || (cpp ? 'num' : 'any')])));
     const out = [];
-    for (const s of stmts) out.push(...genStmt(s, depth));
+    for (const s of stmts) {
+      if (dbg && s.line) { const [f, ln] = where(s.line); out.push(`${pad(depth)}await __dbg(${JSON.stringify(f)}, ${ln}, ${dbgVars()});`); }
+      out.push(...genStmt(s, depth));
+    }
     scopes.pop();
     if (py && out.length === 0) out.push(`${pad(depth)}pass`);
     return out;
@@ -3449,7 +3519,10 @@ function generate(ast, target = 'cpp', options = {}) {
     } else if (rb) {
       funcLines.push(`# fn ${fn.name} (line ${fn.line})`, `def ${fn.name}(${params})`, ...body, '  return 0', 'end', '');
     } else if (js) {
-      funcLines.push(`// fn ${fn.name} (line ${fn.line})`, `async function ${fn.name}(${params}) {`, ...body, '  return 0;', '}', '');
+      if (dbg) {
+        const [f, ln] = where(fn.line);
+        funcLines.push(`// fn ${fn.name} (line ${fn.line})`, `async function ${fn.name}(${params}) {`, `  __dbgEnter(${JSON.stringify(fn.name)}, ${JSON.stringify(f)}, ${ln}); try {`, ...body, '  return 0;', '  } finally { __dbgExit(); }', '}', '');
+      } else funcLines.push(`// fn ${fn.name} (line ${fn.line})`, `async function ${fn.name}(${params}) {`, ...body, '  return 0;', '}', '');
     } else {
       const sig = `long ${fn.name}(${fn.params.map((x) => `long ${x}`).join(', ')})`;
       prototypes.push(`${sig};`);
@@ -3465,7 +3538,12 @@ function generate(ast, target = 'cpp', options = {}) {
       loopLines.push(...genStmt(node, loopBodyDepth));
     } else {
       // Anything outside forever/every/when runs once at the start
-      setupLines.push(...genStmt(node, setupDepth));
+      const code = genStmt(node, setupDepth);
+      if (dbg && node.line && code.some((l) => l.trim() && !l.trim().startsWith('//'))) {
+        const [f, ln] = where(node.line);
+        setupLines.push(`${pad(setupDepth)}await __dbg(${JSON.stringify(f)}, ${ln}, ${dbgVars()});`);
+      }
+      setupLines.push(...code);
     }
   }
 
@@ -3659,6 +3737,7 @@ function generate(ast, target = 'cpp', options = {}) {
     ...(usesGame ? GAME_RUNTIME : []),
     ...(uses3d ? [THREE_SRC(), VOLT3D_SRC(), VOLT3D_ANIME_SRC()] : []),
     ...block(topLines),
+    ...(dbg ? [DEBUG_RUNTIME(options.breakpoints)] : []),
     ...program,
     '',
     '__main().catch(__error);',
@@ -3757,7 +3836,7 @@ function compile(source, options = {}) {
     let target = detected.target;
     if (target === 'python?') target = ast.some((n) => n.kind === 'Pin') ? 'micropython' : 'python';
     if (EXTRA_GENERATORS[target]) return { target, code: EXTRA_GENERATORS[target](ast) };
-    return { target, code: generate(ast, target, options) };
+    return { target, code: generate(ast, target, lineMap ? Object.assign({}, options, { lineMap }) : options) };
   } catch (e) {
     // Put the line back where the person can find it: their own file, or
     // the imported one, rather than a position in the merged text.

@@ -67,6 +67,9 @@
       <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
     </button>
 
+    <button class="icon-btn html-only" id="btn-debug" title="Debug (F6) - run the page and stop at breakpoints (click a line number to set one)">
+      <svg viewBox="0 0 24 24"><path d="M9 7.5a3 3 0 0 1 6 0M8 9h8v6a4 4 0 0 1-8 0zM12 13v6M4 13h4M16 13h4M5 8l3 2M19 8l-3 2M5 19l3-2M19 19l-3-2"/></svg>
+    </button>
     <button class="btn" id="btn-compile" title="Compile and save the output file (Ctrl+R)">
       <svg viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>
       Compile
@@ -168,6 +171,7 @@
       <button data-tab="console" class="active">Console</button>
       <button data-tab="monitor">Serial monitor <span class="dot" id="monitor-dot"></span></button>
       <button data-tab="search" title="Search every .volt file in the project (Ctrl+Shift+F)">Search</button>
+      <button data-tab="debug" title="Breakpoints, stepping and variables (F6 to start)">Debug <span class="dot" id="debug-dot"></span></button>
       <div class="spacer"></div>
       <button class="link-btn" id="btn-clear">Clear</button>
     </nav>
@@ -178,6 +182,23 @@
         <span class="prompt-mark">›</span>
         <input type="text" id="stdin-input" placeholder="Your program is running. Type an answer here and press Enter" autocomplete="off">
       </form>
+    </div>
+
+    <div class="tab-body" data-panel="debug">
+      <div class="debug-bar">
+        <button class="btn small primary" id="dbg-start" title="Start debugging (F6)">▶ Debug</button>
+        <button class="btn small" id="dbg-continue" title="Continue (F8)" disabled>⏵ Continue</button>
+        <button class="btn small" id="dbg-over" title="Step over (F10)" disabled>↷ Over</button>
+        <button class="btn small" id="dbg-into" title="Step into (F11)" disabled>↓ Into</button>
+        <button class="btn small" id="dbg-out" title="Step out (Shift+F11)" disabled>↑ Out</button>
+        <button class="btn small" id="dbg-pause" title="Pause at the next line" disabled>⏸ Pause</button>
+        <button class="btn small" id="dbg-stop" title="Stop debugging (closes the preview)" disabled>■ Stop</button>
+        <span class="debug-status" id="dbg-status">Click a line number to set a breakpoint (F9), then press Debug (F6).</span>
+      </div>
+      <div class="debug-body">
+        <div class="debug-col"><div class="debug-head">Variables</div><div class="debug-vars" id="dbg-vars"><div class="debug-empty">Values show here when the program is paused.</div></div></div>
+        <div class="debug-col narrow"><div class="debug-head">Call stack</div><div class="debug-stack" id="dbg-stack"></div><div class="debug-head">Breakpoints</div><div class="debug-bps" id="dbg-bps"></div></div>
+      </div>
     </div>
 
     <div class="tab-body" data-panel="search">

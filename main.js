@@ -150,6 +150,14 @@ function buildMenu() {
         { label: 'Compile', accelerator: 'CmdOrCtrl+R', click: cmd('compile') },
         { label: 'Upload / Run / Preview', accelerator: 'CmdOrCtrl+U', click: cmd('upload') },
         { label: 'Run', accelerator: 'F5', click: cmd('upload') },
+        { type: 'separator' },
+        { label: 'Debug', accelerator: 'F6', click: cmd('debug') },
+        { label: 'Continue', accelerator: 'F8', click: cmd('debugContinue') },
+        { label: 'Step Over', accelerator: 'F10', click: cmd('debugOver') },
+        { label: 'Step Into', accelerator: 'F11', click: cmd('debugInto') },
+        { label: 'Step Out', accelerator: 'Shift+F11', click: cmd('debugOut') },
+        { label: 'Toggle Breakpoint', accelerator: 'F9', click: cmd('toggleBreakpoint') },
+        { type: 'separator' },
         { label: 'Stop', accelerator: 'Shift+F5', click: cmd('stop') },
         { label: 'Open Page in Browser', click: cmd('openInBrowser') },
         { type: 'separator' },
@@ -191,7 +199,7 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'reload' },
         { role: 'toggleDevTools' },
-        { role: 'togglefullscreen' },
+        { role: 'togglefullscreen', accelerator: 'CmdOrCtrl+Shift+F11' },
       ],
     },
     {
@@ -496,13 +504,13 @@ ipcMain.handle('shell:openOutput', (e, filePath) => {
 // ---------------------------------------------------------------------
 // filePath (when known) lets 'image' pack pictures from the .volt file's folder into the page;
 // assetDir is an example's own folder, so examples with pictures run before they're saved
-function compileSource(source, filePath, assetDir) {
+function compileSource(source, filePath, assetDir, extra) {
   try {
     // import "x.volt" looks in: the .volt file's own folder, the example's
     // folder, then every library plugin's folder (so a kit like the game
     // kit's game.volt can be imported without copying it anywhere).
     const extraDirs = [assetDir, ...pluginsLib.libraryDirs(plugins)].filter(Boolean);
-    const opts = { baseDir: filePath ? path.dirname(filePath) : null, extraDirs };
+    const opts = Object.assign({ baseDir: filePath ? path.dirname(filePath) : null, extraDirs }, extra || {});
     const { target, code } = volt.compile(source, opts);
     return { ok: true, target, code };
   } catch (e) {
@@ -919,6 +927,13 @@ function openPreview(file) {
   previewWin.webContents.on('console-message', (e) => {
     const level = e.level !== undefined ? e.level : 0;
     const message = e.message !== undefined ? e.message : '';
+    // A debug build reports pauses/errors as tagged messages: hand those to
+    // the editor's Debug tab instead of printing them.
+    if (message.startsWith('\u0001VOLTDBG')) {
+      let ev = null; try { ev = JSON.parse(message.slice(8)); } catch { /* ignore */ }
+      if (ev && win && !win.isDestroyed()) win.webContents.send('debug:event', ev);
+      return;
+    }
     const isError = level === 'error' || level === 3;
     log(`[page] ${message}\n`, isError ? 'error' : 'info');
   });
@@ -927,8 +942,32 @@ function openPreview(file) {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  previewWin.on('closed', () => { previewWin = null; });
+  previewWin.on('closed', () => { previewWin = null; if (win && !win.isDestroyed()) win.webContents.send('debug:event', { type: 'ended' }); });
 }
+
+// Debug run: an #html program compiled with pause hooks (see the compiler's
+// debug build), shown in the preview window.
+ipcMain.handle('volt:debug', async (e, { filePath, source, assetDir, breakpoints }) => {
+  const compiled = compileSource(source, filePath, assetDir, { debug: true, breakpoints: Array.isArray(breakpoints) ? breakpoints : [] });
+  if (!compiled.ok) return compiled;
+  if (compiled.target !== 'html') return { ok: false, notHtml: true, message: 'The debugger works with #html programs (pages and games). For other targets, use print to check values.' };
+  const outFile = writeOutput(filePath, 'html', compiled.code);
+  openPreview(outFile);
+  log(`Debugging ${path.basename(outFile)} in the preview window.\n`, 'step');
+  return { ok: true, outFile };
+});
+// Continue / step / pause / live breakpoint changes, sent into the page.
+ipcMain.handle('debug:command', async (e, { cmd, breakpoints }) => {
+  if (!previewWin || previewWin.isDestroyed()) return { ok: false };
+  const wc = previewWin.webContents;
+  try {
+    if (cmd === 'breakpoints') await wc.executeJavaScript(`window.__voltDbgSetBreakpoints && window.__voltDbgSetBreakpoints(${JSON.stringify(breakpoints || [])})`);
+    else if (cmd === 'pause') await wc.executeJavaScript('window.__voltDbgPause && window.__voltDbgPause()');
+    else if (cmd === 'stop') previewWin.close();
+    else if (['continue', 'over', 'into', 'out'].includes(cmd)) await wc.executeJavaScript(`window.__voltDbgResume && window.__voltDbgResume(${JSON.stringify(cmd)})`);
+    return { ok: true };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
 
 ipcMain.handle('volt:run', async (e, { filePath, source, assetDir }) => {
   const compiled = compileSource(source, filePath, assetDir);

@@ -119,7 +119,7 @@ const editor = CodeMirror($('editor'), {
   matchBrackets: true,
   autoCloseBrackets: { pairs: '()[]{}""', explode: '{}' },
   styleActiveLine: true,
-  gutters: ['CodeMirror-linenumbers', 'error-gutter'],
+  gutters: ['breakpoint-gutter', 'CodeMirror-linenumbers', 'error-gutter'],
   extraKeys: {
     Tab: (cm) => {
       if (ghost.accept()) return;
@@ -661,6 +661,7 @@ function setTarget(target) {
   $('board-wrap').classList.toggle('hidden', target !== 'cpp');
   $('port-wrap').classList.toggle('hidden', !L.board);
   $('btn-refresh').classList.toggle('hidden', !L.board);
+  { const b = $('btn-debug'); if (b) b.classList.toggle('hidden', target !== 'html'); }
   output.setOption('mode', L.mode);
   updatePrimaryButton();
 }
@@ -1659,6 +1660,133 @@ Object.assign(MENU, {
   quickOpen,
   gotoSymbol: () => sense.symbolPicker(),
   gotoDefinition: () => sense.goToDefinition(editor.getCursor()),
+});
+
+// ---------------------------------------------------------------------
+//  Debugger (#html programs): breakpoints in the gutter, a debug build
+//  that pauses at them, stepping, variables and the call stack. The
+//  compiler adds the pause hooks; main.js relays between the preview
+//  window and this Debug tab.
+// ---------------------------------------------------------------------
+const dbg = { running: false, paused: false, mark: null };
+function bpMarker() { const m = document.createElement('span'); m.className = 'bp-dot'; m.title = 'Breakpoint - click to remove'; m.textContent = '●'; return m; }
+function toggleBreakpoint(line) {
+  const info = editor.lineInfo(line); if (!info) return;
+  const has = info.gutterMarkers && info.gutterMarkers['breakpoint-gutter'];
+  editor.setGutterMarker(line, 'breakpoint-gutter', has ? null : bpMarker());
+  renderBreakpointList();
+  if (dbg.running) api.debugCommand('breakpoints', collectBreakpoints());
+}
+editor.on('gutterClick', (cm, line, gutter) => { if (gutter === 'breakpoint-gutter' || gutter === 'CodeMirror-linenumbers') toggleBreakpoint(line); });
+// Every breakpoint in every open file; the main game file is ''.
+function collectBreakpoints() {
+  const out = [];
+  for (const d of state.documents) {
+    const file = d.isEntry ? '' : (d.relativePath || '');
+    d.cm.eachLine((lh) => { if (lh.gutterMarkers && lh.gutterMarkers['breakpoint-gutter']) out.push({ file, line: d.cm.getLineNumber(lh) + 1, doc: d }); });
+  }
+  return out;
+}
+function docForDebugFile(file) {
+  if (!file) return state.entryDoc || state.documents.find((d) => d.isEntry) || state.activeDoc;
+  return state.documents.find((d) => docIsFile(d, file)) || null;
+}
+async function showDebugLine(file, line, cls) {
+  clearDebugLine();
+  let d = docForDebugFile(file);
+  if (!d && file && state.projectRoot) { await openProjectFile(file); d = docForDebugFile(file); }
+  if (!d) return;
+  if (d !== state.activeDoc) activateDocument(d, false);
+  const ln = Math.max(0, Math.min(editor.lineCount() - 1, line - 1));
+  editor.addLineClass(ln, 'background', cls || 'debug-line');
+  dbg.mark = { doc: d, ln, cls: cls || 'debug-line' };
+  editor.scrollIntoView({ line: ln, ch: 0 }, 120);
+}
+function clearDebugLine() {
+  if (!dbg.mark) return;
+  const { doc, ln, cls } = dbg.mark;
+  if (doc.cm === editor.getDoc()) editor.removeLineClass(ln, 'background', cls);
+  else doc.cm.removeLineClass(ln, 'background', cls);
+  dbg.mark = null;
+}
+function setDebugUi(status) {
+  const on = (id, v) => { $(id).disabled = !v; };
+  on('dbg-continue', dbg.paused); on('dbg-over', dbg.paused); on('dbg-into', dbg.paused); on('dbg-out', dbg.paused);
+  on('dbg-pause', dbg.running && !dbg.paused); on('dbg-stop', dbg.running);
+  $('dbg-start').disabled = dbg.running;
+  $('debug-dot').classList.toggle('on', dbg.running);
+  if (status != null) $('dbg-status').textContent = status;
+}
+const fileLabel = (f) => (f ? f : pathBase(state.entryFile || state.suggestedName || 'your program'));
+function renderVars(locals, globals) {
+  const rows = (o) => Object.keys(o || {}).map((k) => `<div class="var-row"><span class="var-name">${escapeHtml(k)}</span><span class="var-val">${escapeHtml(String(o[k]))}</span></div>`).join('');
+  const l = rows(locals), g = rows(globals);
+  $('dbg-vars').innerHTML = (l ? `<div class="var-group">This function</div>${l}` : '') + (g ? `<div class="var-group">Top-level variables</div>${g}` : '') || '<div class="debug-empty">No variables here yet.</div>';
+}
+function renderBreakpointList() {
+  const bps = collectBreakpoints();
+  $('dbg-bps').innerHTML = bps.length ? bps.map((b, i) => `<button class="stack-row" data-bp="${i}"><span>${escapeHtml(fileLabel(b.file))}</span><small>line ${b.line}</small></button>`).join('') : '<div class="debug-empty">None - click a line number.</div>';
+  $('dbg-bps').onclick = (e) => { const r = e.target.closest('[data-bp]'); if (!r) return; const b = bps[Number(r.dataset.bp)]; activateDocument(b.doc, false); editor.setCursor({ line: b.line - 1, ch: 0 }); editor.scrollIntoView({ line: b.line - 1, ch: 0 }, 120); editor.focus(); };
+}
+async function startDebug() {
+  if (dbg.running) { showTab('bottom', 'debug'); return; }
+  if (state.target !== 'html') { toast('The debugger works with #html programs (pages and games). Switch the target to HTML page, or use print to check values.', true); return; }
+  const r = await compileNow();
+  if (!r.ok) { jumpToError(); toast(`Fix line ${r.line} first`, true); return; }
+  if (anyDirty() && state.projectRoot && !(await saveAll())) return;
+  showTab('bottom', 'debug');
+  const bps = collectBreakpoints().map(({ file, line }) => ({ file, line }));
+  const res = await api.debugRun({ filePath: compileFilePath(), source: state.entryDoc?.cm.getValue() || editor.getValue(), assetDir: state.assetDir || state.projectRoot, breakpoints: bps });
+  if (!res.ok) { if (res.line) showError(res.line, res.message, res.file); setDebugUi(res.message || 'Could not start debugging.'); return; }
+  dbg.running = true; dbg.paused = false;
+  setDebugUi(bps.length ? `Running - will stop at ${bps.length} breakpoint${bps.length > 1 ? 's' : ''}.` : 'Running - no breakpoints set, press Pause to stop at the next line.');
+}
+function debugCmd(cmd) {
+  if (!dbg.running) return;
+  if (['continue', 'over', 'into', 'out'].includes(cmd) && !dbg.paused) return;
+  api.debugCommand(cmd);
+}
+api.onDebugEvent((ev) => {
+  if (!ev || !ev.type) return;
+  if (ev.type === 'started') { dbg.running = true; dbg.paused = false; setDebugUi(); }
+  else if (ev.type === 'paused') {
+    dbg.running = true; dbg.paused = true;
+    showDebugLine(ev.file, ev.line);
+    renderVars(ev.locals, ev.globals);
+    $('dbg-stack').innerHTML = (ev.stack || []).length
+      ? ev.stack.map((f, i) => `<button class="stack-row" data-frame="${i}"><span>${escapeHtml(f.name)}()</span><small>${escapeHtml(fileLabel(f.file))} · line ${f.line}</small></button>`).join('') + '<div class="stack-row top"><span>main program</span></div>'
+      : '<div class="stack-row top"><span>main program</span></div>';
+    $('dbg-stack').onclick = (e) => { const r = e.target.closest('[data-frame]'); if (!r) return; const f = ev.stack[Number(r.dataset.frame)]; showDebugLine(f.file, f.line, 'debug-frame'); };
+    setDebugUi(`Paused at ${fileLabel(ev.file)} line ${ev.line} - F8 continue · F10 step over · F11 step into · Shift+F11 step out`);
+    showTab('bottom', 'debug');
+  } else if (ev.type === 'running') { dbg.paused = false; clearDebugLine(); setDebugUi('Running…'); }
+  else if (ev.type === 'error') {
+    showTab('bottom', 'debug');
+    if (ev.line) showError(ev.line, `Runtime error: ${ev.message}`, ev.file);
+    setDebugUi(`Error${ev.line ? ` near ${fileLabel(ev.file)} line ${ev.line}` : ''}: ${ev.message}`);
+  } else if (ev.type === 'ended') {
+    if (!dbg.running) return;
+    dbg.running = false; dbg.paused = false; clearDebugLine();
+    $('dbg-stack').innerHTML = '';
+    setDebugUi('Debugging stopped (preview closed).');
+  }
+});
+$('btn-debug').addEventListener('click', startDebug);
+$('dbg-start').addEventListener('click', startDebug);
+$('dbg-continue').addEventListener('click', () => debugCmd('continue'));
+$('dbg-over').addEventListener('click', () => debugCmd('over'));
+$('dbg-into').addEventListener('click', () => debugCmd('into'));
+$('dbg-out').addEventListener('click', () => debugCmd('out'));
+$('dbg-pause').addEventListener('click', () => debugCmd('pause'));
+$('dbg-stop').addEventListener('click', () => debugCmd('stop'));
+renderBreakpointList();
+Object.assign(MENU, {
+  debug: startDebug,
+  debugContinue: () => debugCmd('continue'),
+  debugOver: () => debugCmd('over'),
+  debugInto: () => debugCmd('into'),
+  debugOut: () => debugCmd('out'),
+  toggleBreakpoint: () => toggleBreakpoint(editor.getCursor().line),
 });
 
 api.onMenu((name) => {

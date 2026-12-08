@@ -42,6 +42,12 @@ It installs just for you (no admin password needed) into `%LOCALAPPDATA%\Program
 - **Ruby** needs Ruby from rubyinstaller.org.
 - **HTML** pages open in a preview window; Sketch → Open Page in Browser opens them in your normal browser.
 
+## Editing, files and debugging
+
+- **Code intelligence:** completions pop up as you type, with each command's signature; hover a command for its docs (taken from the [Reference](docs/REFERENCE.md)); a signature hint shows while you type arguments; **F12** or **Ctrl+click** jumps to where a name is defined (in this file, another open file, or anywhere in the project); **Ctrl+Shift+O** lists this file's functions, variables and types.
+- **Project files:** the project tree shows folders; **＋** makes a new `.volt` file (type `Scripts/enemies/boss` and the folders are created). Right-click a file to rename or move it (its `import` lines and any UI Maker / World Studio buttons that run it are updated for you), duplicate it, copy its path, reveal it in your file manager, or move it to the trash. **Ctrl+P** jumps to a file; **Ctrl+Shift+F** searches every `.volt` file in the project.
+- **Debugger (#html pages and games):** click a line number (or press **F9**) to set a breakpoint, then press **F6** or the bug button. The program pauses at breakpoints - in imported files too - and the **Debug** tab shows that function's variables, the top-level variables and the call stack. **F8** continues, **F10** steps over, **F11** steps into, **Shift+F11** steps out, **Pause** stops at the next line, and a crash is shown on the Volt line where it happened.
+
 ## Hybrid game-engine roadmap
 
 Volt Studio combines visual authoring tools with the Volt language. See the [engine roadmap](docs/ENGINE_ROADMAP.md) for model/animation, audio, VFX, world-building, and gameplay-system phases, plus the free-asset licensing policy. The [asset workflow](docs/ASSETS.md) explains supported GLB models, embedded animations, images, and audio.
