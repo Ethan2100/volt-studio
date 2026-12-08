@@ -78,13 +78,21 @@ header b span{color:var(--accent)}
 .volt-anim-pour:hover::before{animation:voltAnimPourLoop 2.6s ease-in-out infinite}
 aside{width:290px;background:var(--panel);border-left:1px solid var(--line);overflow:auto;flex:none;display:flex;flex-direction:column}
 aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--panel2);border-bottom:1px solid var(--line)}
-.layers{flex:none;max-height:34%;overflow:auto;border-bottom:1px solid var(--line)}
+.layers{flex:none;max-height:28%;overflow:auto;border-bottom:1px solid var(--line)}
 .layerRow{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;border-bottom:1px solid #1b2130}
 .layerRow:hover{background:#1b2232}
 .layerRow.sel{background:#232c1b;color:var(--accent)}
 .licon{width:14px;text-align:center;color:var(--muted);flex:none}
 .lname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .ltiny{padding:1px 5px;font-size:10px;border-radius:4px;flex:none}
+.presets{flex:none;max-height:22%;overflow:auto;border-bottom:1px solid var(--line)}
+.presetSave{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-bottom:1px solid #1b2130}
+.presetSave button{font-size:11px;padding:4px 8px}
+.presetRow{display:flex;align-items:center;gap:7px;padding:5px 10px;cursor:pointer;border-bottom:1px solid #1b2130}
+.presetRow:hover{background:#1b2232}
+.pswatch{width:16px;height:16px;border-radius:4px;flex:none;border:1px solid var(--line);background:#8bc5ff}
+.pname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.pname input{padding:2px 5px;font-size:12px}
 .detail{flex:1;overflow:auto}
 .field{padding:7px 12px}
 .field label{display:block;color:var(--muted);font-size:11px;margin-bottom:3px}
@@ -155,7 +163,7 @@ const uid = () => nextId++;
 //  rest of the file can keep reading/writing `ui.elements` etc. exactly
 //  as a single-screen version would.
 // ---------------------------------------------------------------------
-const doc = { screens: [], activeScreenId: null };
+const doc = { screens: [], activeScreenId: null, presets: [] };
 let ui = null;
 function setActiveScreen(id) { doc.activeScreenId = id; ui = doc.screens.find((s) => s.id === id) || doc.screens[0]; }
 function newScreen(name, visibleAtStart) {
@@ -177,7 +185,7 @@ let drag = null;
 // ---------------------------------------------------------------------
 let history = { stack: [], index: -1 };
 let restoring = false;
-function snapshotDoc() { return JSON.stringify({ screens: doc.screens, activeScreenId: doc.activeScreenId }); }
+function snapshotDoc() { return JSON.stringify({ screens: doc.screens, activeScreenId: doc.activeScreenId, presets: doc.presets }); }
 function commit() {
   if (restoring || hydrating) return;
   const snap = snapshotDoc();
@@ -192,6 +200,7 @@ function applySnapshot(snap) {
   restoring = true;
   const parsed = JSON.parse(snap);
   doc.screens = parsed.screens;
+  doc.presets = Array.isArray(parsed.presets) ? parsed.presets : [];
   const wantId = parsed.activeScreenId;
   setActiveScreen(doc.screens.some((s) => s.id === wantId) ? wantId : doc.screens[0].id);
   sel = new Set();
@@ -241,6 +250,7 @@ function persist() {
       data.uiMaker = {
         activeScreenId: doc.activeScreenId,
         screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, elements: s.elements.map(stripRuntime) })),
+        presets: doc.presets.map((p) => ({ id: p.id, name: p.name, el: stripRuntime(p.el) })),
       };
       const req2 = host.req++;
       host.waiting.set(req2, () => {});
@@ -276,10 +286,12 @@ function hydrate(m) {
     doc.screens = [{ id: uid(), name: 'Screen 1', canvasW: saved.canvasW || 1280, canvasH: saved.canvasH || 720, visibleAtStart: true, elements: saved.elements }];
     setActiveScreen(doc.screens[0].id);
   }
-  // Recompute the id counter across every screen and every element, so
-  // newly-added pieces never collide with anything just loaded.
+  doc.presets = (saved && Array.isArray(saved.presets)) ? saved.presets.map((p) => ({ id: p.id, name: p.name || 'Preset', el: p.el })) : [];
+  // Recompute the id counter across every screen, every element and every
+  // preset, so newly-added pieces never collide with anything just loaded.
   let maxId = 0;
   for (const s of doc.screens) { maxId = Math.max(maxId, s.id); for (const el of s.elements) maxId = Math.max(maxId, el.id); }
+  for (const p of doc.presets) maxId = Math.max(maxId, p.id);
   nextId = Math.max(nextId, maxId + 1);
   sel = new Set();
   hydrating = false;
@@ -734,6 +746,68 @@ function renderLayers() {
     row.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); moveLayer(id, b.dataset.dir); }));
   });
 }
+// ---------------------------------------------------------------------
+//  Reusable element presets: a saved look (every style field but not its
+//  position) that can be dropped onto any screen as a brand-new piece.
+//  Saved per-project alongside the screens, so they're shared across the
+//  whole game, not just the screen they were captured on.
+// ---------------------------------------------------------------------
+function presetSwatchStyle(el) {
+  if (holoClassFor(el)) return ''; // holographic presets keep the default swatch color - a static swatch can't show the shimmer/glitch animation
+  const bg = bgValueFor(el);
+  return bg ? `background:${bg}` : (el.bg ? `background:${el.bg}` : '');
+}
+function saveSelectionAsPreset() {
+  const ids = [...sel]; if (ids.length !== 1) return;
+  const el = ui.elements.find((e) => e.id === ids[0]); if (!el) return;
+  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId']);
+  const copy = {}; for (const k in el) if (!exclude.has(k)) copy[k] = el[k];
+  doc.presets.push({ id: uid(), name: layerLabel(el) || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1)), el: copy });
+  renderPresets(); commit(); persist();
+  toast('Saved as a preset - double-click its name to rename it.');
+}
+function insertFromPreset(id) {
+  const p = doc.presets.find((x) => x.id === id); if (!p) return;
+  const off = cascade();
+  const el = Object.assign({}, p.el, { id: uid(), x: 20 + off, y: 20 + off });
+  ui.elements.push(el);
+  sel = new Set([el.id]);
+  renderAll(); commit(); persist();
+  if (el.kind === 'button' && el.action === 'script') createButtonScript(el);
+}
+function deletePreset(id) { doc.presets = doc.presets.filter((p) => p.id !== id); renderPresets(); commit(); persist(); }
+function startRenamePreset(row, id) {
+  const p = doc.presets.find((x) => x.id === id); if (!p) return;
+  const span = row.querySelector('.pname');
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = p.name;
+  span.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    if (save) { const v = inp.value.trim(); if (v) { p.name = v; commit(); persist(); } }
+    renderPresets();
+  };
+  inp.addEventListener('blur', () => finish(true));
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  inp.addEventListener('click', (e) => e.stopPropagation());
+}
+function renderPresets() {
+  const box = $('#presetsBox'); if (!box) return;
+  const canSave = sel.size === 1;
+  const saveRow = `<div class="presetSave"><span class="hint" style="padding:0">Presets</span><button type="button" id="btnSavePreset" ${canSave ? '' : 'disabled'} title="${canSave ? 'Save the selected piece\'s look (colors, size, effects) for reuse' : 'Select exactly one piece to save its look as a preset'}">+ Save look</button></div>`;
+  const rows = doc.presets.map((p) => `<div class="presetRow" data-id="${p.id}" title="Click to add a new piece with this look"><span class="pswatch" style="${presetSwatchStyle(p.el)}">${p.el.kind === 'shape' ? `<span style="font-size:10px">${SHAPE_ICONS[p.el.shapeType || 'rectangle'] || ''}</span>` : ''}</span><span class="pname">${esc(p.name)}</span><button type="button" class="ltiny" data-del-preset="${p.id}" title="Delete this preset">×</button></div>`).join('');
+  box.innerHTML = saveRow + (rows || '<div class="hint">No saved presets yet. Select a piece and click "+ Save look" to reuse its style elsewhere.</div>');
+  const saveBtn = $('#btnSavePreset'); if (saveBtn) saveBtn.addEventListener('click', saveSelectionAsPreset);
+  box.querySelectorAll('.presetRow').forEach((row) => {
+    const id = Number(row.dataset.id);
+    row.addEventListener('click', (e) => { if (e.target.closest('[data-del-preset]')) return; insertFromPreset(id); });
+    row.querySelector('.pname').addEventListener('dblclick', (e) => { e.stopPropagation(); startRenamePreset(row, id); });
+  });
+  box.querySelectorAll('[data-del-preset]').forEach((x) => x.addEventListener('click', (e) => { e.stopPropagation(); deletePreset(Number(x.dataset.delPreset)); }));
+}
 function unitRow(label, el, axis, dim) {
   const pct = el[axis]; const px = Math.round(pct / 100 * dim);
   const val = el.unit === 'px' ? px : round1(pct);
@@ -995,7 +1069,7 @@ function wireProps(els, one) {
   box.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => alignSelected(b.dataset.align)));
   box.querySelectorAll('[data-dist]').forEach((b) => b.addEventListener('click', () => distributeSelected(b.dataset.dist)));
 }
-function renderAll() { renderStage(); renderLayers(); renderProps(); syncVisibleCheckbox(); updateUndoButtons(); }
+function renderAll() { renderStage(); renderLayers(); renderProps(); renderPresets(); syncVisibleCheckbox(); updateUndoButtons(); }
 function fillPresetSelect() {
   const s = $('#preset');
   s.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('') + '<option value="-1">Custom (keep current)</option>';
@@ -1276,7 +1350,7 @@ $('#btnCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(code); toast('Plain JavaScript copied - paste it into a <script> tag on any HTML page and it works there too.'); }
   catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
 };
-$('#props').innerHTML = '<div class="layers" id="layersBox"></div><div class="detail" id="detailBox"></div>';
+$('#props').innerHTML = '<div class="layers" id="layersBox"></div><div class="presets" id="presetsBox"></div><div class="detail" id="detailBox"></div>';
 fillPresetSelect(); renderScreenTabs(); renderAll();
 commit(); // seed an initial undo baseline even before any project data arrives
 })();
