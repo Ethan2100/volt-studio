@@ -99,4 +99,73 @@ test('buildChatAnswerPrompt puts grounding (RAG + open file) in the user turn, n
   assert.ok(user.includes('Question: what does my current file do?'));
 });
 
+test('wantsMultiPage recognizes a multi-page/checkout flow but not an ordinary one-page request', () => {
+  assert.strictEqual(assistant.wantsMultiPage('three web pages for main page the choosing for coffee then check out'), true);
+  assert.strictEqual(assistant.wantsMultiPage('a site with a menu page and a checkout page'), true);
+  assert.strictEqual(assistant.wantsMultiPage('make a site for "Cuppa Joy", a cozy coffee shop'), false);
+});
+
+test('classifyIntent recognizes the plural/checkout phrasing that a real user actually typed', () => {
+  assert.strictEqual(assistant.classifyIntent('three web pages for main page the choosing for coffee then check out'), 'code');
+});
+
+test('buildMultiPageGrammar has no open loop over page blocks (each of the 3 fixed pages is its own named, non-repeating rule)', () => {
+  const g = assistant.buildMultiPageGrammar();
+  assert.ok(!/root\s*::=.*(homePage|menuPage|checkoutPage)\s*[*+]/.test(g), 'no page rule should be repeated with * or +');
+  assert.ok(g.includes('Home') && g.includes('Menu') && g.includes('Checkout'));
+});
+
+test('a program shaped by the multi-page grammar actually compiles with real page/go/menu/tell syntax', () => {
+  const program = [
+    '#html',
+    'theme "#E8D9BF", "#2B1B12", "#B23A48"',
+    'title "Ember and Oak"',
+    'menu "Home", "Menu", "Checkout"',
+    '',
+    'page "Home" {',
+    '  heading "Welcome"',
+    '  print "A cozy neighborhood coffee shop."',
+    '  button "See the menu" {',
+    '    go "Menu"',
+    '  }',
+    '}',
+    '',
+    'page "Menu" {',
+    '  heading "Our coffee"',
+    '  print "Cappuccino, Latte, Americano."',
+    '  print "Fresh pastries daily."',
+    '  button "Order now" {',
+    '    go "Checkout"',
+    '  }',
+    '}',
+    '',
+    'page "Checkout" {',
+    '  heading "Your order"',
+    '  print "Review your order below."',
+    '  button "Place order" {',
+    '    tell "Thanks for your order!"',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  const { code } = compile(program, { fileName: 'ai-multipage-gen.volt' });
+  assert.ok(code.length > 0, 'expected the multi-page program to compile to non-empty output');
+  assert.ok(code.includes('__title("Ember and Oak")'));
+});
+
+test('withPriorContext recovers the original request when the user replies with just a name - real failure mode: "call it X" alone loses the "three pages...checkout" signal', () => {
+  const history = [
+    { role: 'user', text: 'three web pages for main page the choosing for coffee then check out' },
+    { role: 'assistant', text: 'What should I call it, and describe it in a line?' },
+  ];
+  const context = assistant.withPriorContext(history, 'call it "The Roasted Bean"');
+  assert.ok(context.includes('three web pages'));
+  assert.ok(context.includes('The Roasted Bean'));
+  assert.strictEqual(assistant.wantsMultiPage(context), true, 'the combined context should still trigger multi-page generation');
+});
+
+test('withPriorContext is a no-op for a standalone message with no earlier user turn', () => {
+  assert.strictEqual(assistant.withPriorContext([], 'make a site for "Cuppa Joy"'), 'make a site for "Cuppa Joy"');
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? 'some failed' : '0 failed'}`);

@@ -131,15 +131,86 @@ function buildGrammarV2() {
   ].join('\n');
 }
 
+// A real multi-page Volt site (docs/REFERENCE.md "Websites: pages, menus
+// and forms") - theme + title + menu, then one page { ... } block per
+// page, linked with button-triggered go "PageName". The three pages and
+// their names (Home / Menu / Checkout) are FIXED, not something the model
+// chooses - this is the same fixed-sequential-template approach as
+// buildGrammar/buildGrammarV2, just applied to a shop's natural shape
+// (browse -> order -> checkout) instead of a single page. A general
+// "however many pages you want" grammar would need an open loop over
+// page blocks, and that open-loop-over-repeatable-structure shape is
+// exactly what caused the original repetition-collapse bug - so instead
+// of generalizing, this adds one more proven, bounded template alongside
+// the single-page one, rather than trying to make either one looser.
+function buildMultiPageGrammar() {
+  const colorAlt = VALID_COLORS.map((c) => `"${c}"`).join('|');
+  return [
+    'root       ::= "#html\\n" "theme " color ", " color ", " color "\\n" "title " shorttext "\\n" "menu \\"Home\\", \\"Menu\\", \\"Checkout\\"\\n\\n" homePage "\\n" menuPage "\\n" checkoutPage',
+    'homePage    ::= "page \\"Home\\" {\\n" "  heading " shorttext "\\n" "  print " medtext "\\n" "  button \\"See the menu\\" {\\n" "    go \\"Menu\\"\\n" "  }\\n" "}\\n"',
+    'menuPage    ::= "page \\"Menu\\" {\\n" "  heading " shorttext "\\n" "  print " medtext "\\n" "  print " medtext "\\n" "  button \\"Order now\\" {\\n" "    go \\"Checkout\\"\\n" "  }\\n" "}\\n"',
+    'checkoutPage ::= "page \\"Checkout\\" {\\n" "  heading " shorttext "\\n" "  print " medtext "\\n" "  button \\"Place order\\" {\\n" "    tell " shorttext "\\n" "  }\\n" "}\\n"',
+    `color      ::= "\\"" ("#" [0-9a-fA-F]{3,6} | (${colorAlt})) "\\""`,
+    "shorttext  ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,40} \"\\\"\"",
+    "medtext    ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,140} \"\\\"\"",
+  ].join('\n');
+}
+
+function buildMultiPageSystemPrompt() {
+  return `You write Volt code for the #html target - specifically a small multi-page website. Real syntax:
+
+#html
+theme "#E8D9BF", "#2B1B12", "#B23A48"
+title "Cuppa Joy"
+menu "Home", "Menu", "Checkout"
+
+page "Home" {
+  heading "Sit down. Stay a while."
+  print "Small batch coffee, roasted every Monday."
+  button "Buy a coffee" { go "Menu" }
+}
+
+page "Menu" {
+  heading "Our coffee"
+  print "Cappuccino, Latte, Americano."
+  button "Order now" { go "Checkout" }
+}
+
+page "Checkout" {
+  heading "Your order"
+  print "Review your order below."
+  button "Place order" { tell "Thanks for your order!" }
+}
+
+Rules: "theme" sets the site's three brand colours (page, text, accent). "title" MUST be exactly the business's name, word-for-word from the request - never a placeholder. "page \\"Name\\" { ... }" is one page; "go \\"Name\\"" inside a button jumps to it. "heading" is a section heading, "print" is a line of text, "tell" is a popup message. Write short, real, on-topic content for a real business - never placeholder text.`;
+}
+
+function buildMultiPageUserPrompt({ name, description }) {
+  const n = String(name || '').trim().slice(0, 60) || 'My Shop';
+  const d = String(description || '').trim().slice(0, 300) || 'a small business';
+  return `Make a 3-page website for "${n}", ${d}: a Home page that welcomes visitors, a Menu page describing what's on offer, and a Checkout page that thanks the customer for ordering. Pick warm, fitting brand colours.`;
+}
+
 // Decides whether a chat message is asking Jolt to produce/insert code
 // (which must go through the grammar) or is a plain question/remark
 // (which gets an ungrammared, bounded text reply - never inserted
 // anywhere, so it doesn't need to be syntactically valid Volt).
 function classifyIntent(message) {
   const m = String(message || '').toLowerCase();
-  return /\b(make|build|create|write|generate|insert|put together|code (me|for|up)|a (page|site|website) for)\b/.test(m)
+  return /\b(make|build|create|write|generate|insert|put together|code (me|for|up)|a (page|site|website) for|pages? for|checkout|check out)\b/.test(m)
     ? 'code'
     : 'chat';
+}
+
+// A build request that names more than one page (a menu/browse/checkout
+// flow, "three pages", etc.) needs real page navigation - a single
+// #html page can't do that. Detected separately from classifyIntent so a
+// plain "make a page for X" (one page) still goes through the smaller,
+// more reliable single-page grammar, and only a genuine multi-page ask
+// pays for the bigger one.
+function wantsMultiPage(message) {
+  const m = String(message || '').toLowerCase();
+  return /\bpages\b|\bcheckout\b|check out|multi-?page/.test(m);
 }
 
 // Best-effort extraction of a proper name/title from a free-text chat
@@ -231,31 +302,75 @@ async function generateChatCode(runtime, { name, description, ragExamples }, tem
   }
 }
 
+// Same shape as generateChatCode, but for the fixed 3-page (Home / Menu /
+// Checkout) template - a bigger document, so a bigger token budget.
+async function generateMultiPageChatCode(runtime, { name, description, ragExamples }, temperature) {
+  const threads = Math.max(1, Math.min(4, os.cpus().length));
+  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  try {
+    const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
+    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildMultiPageGrammar() });
+    const system = buildMultiPageSystemPrompt() + buildGroundingBlock(ragExamples, null);
+    const raw = await session.prompt(buildMultiPageUserPrompt({ name, description }), {
+      systemPrompt: system,
+      maxTokens: 650,
+      grammar,
+      temperature,
+    });
+    return injectKnownValues(raw.trim(), { name });
+  } finally {
+    await context.dispose();
+  }
+}
+
 // The single entry point the chat UI calls. Returns one of:
 //   { type: 'ask',  text }          - Jolt needs a name before it can build
 //   { type: 'chat', text }          - a plain conversational reply
 //   { type: 'code', text, code }    - a reply plus Volt source to insert
+// When Jolt asks "what should I call it?" and the user replies with just
+// a name ("call it The Roasted Bean"), that reply alone has lost the
+// original request's content (the "three pages... coffee... checkout"
+// part). Folding in the most recent prior USER message recovers it for
+// name extraction, the multi-page check, RAG retrieval and the
+// description handed to generation - all of which would otherwise see
+// only "call it The Roasted Bean" and either lose the multi-page signal
+// or generate a page with no real description to work from.
+function withPriorContext(history, message) {
+  const priorUser = [...(history || [])].reverse().find((h) => h.role === 'user');
+  const trimmed = String(message || '').trim();
+  if (priorUser && priorUser.text && priorUser.text.trim() && priorUser.text.trim() !== trimmed) {
+    return `${priorUser.text} ${message}`;
+  }
+  return message;
+}
+
 async function chat({ userDataPath, history, message, projectSource }) {
   if (!isModelDownloaded(userDataPath)) {
     throw new Error('The AI assistant has not been downloaded yet.');
   }
   const modelPath = getModelPath(userDataPath);
   const runtime = await getRuntime(modelPath);
-  const ragExamples = corpus.retrieveExamples(message, RAG_SNIPPETS_PER_TURN);
   const projectExcerpt = String(projectSource || '').slice(-PROJECT_EXCERPT_MAX_CHARS);
 
-  if (classifyIntent(message) === 'code') {
-    const name = extractNameFromMessage(message);
+  if (classifyIntent(message) === 'code' || classifyIntent(withPriorContext(history, message)) === 'code') {
+    const context = withPriorContext(history, message);
+    const name = extractNameFromMessage(context);
     if (!name) {
       return { type: 'ask', text: "What should I call it, and describe it in a line? (e.g. \"Cuppa Joy\" - a cozy neighborhood coffee shop)" };
     }
-    const first = await generateChatCode(runtime, { name, description: message, ragExamples }, 0.6);
+    const ragExamples = corpus.retrieveExamples(context, RAG_SNIPPETS_PER_TURN);
+    const multiPage = wantsMultiPage(context);
+    const generate = multiPage ? generateMultiPageChatCode : generateChatCode;
+    const first = await generate(runtime, { name, description: context, ragExamples }, 0.6);
     const code = looksDegenerate(first)
-      ? (await generateChatCode(runtime, { name, description: message, ragExamples }, 0.9))
+      ? (await generate(runtime, { name, description: context, ragExamples }, 0.9))
       : first;
     const final = looksDegenerate(code) ? first : code;
-    return { type: 'code', text: `Here's "${name}" - want me to insert it into your game?`, code: final };
+    const pageNote = multiPage ? ' (a 3-page site: Home, Menu, Checkout)' : '';
+    return { type: 'code', text: `Here's "${name}"${pageNote} - want me to insert it into your game?`, code: final };
   }
+
+  const ragExamples = corpus.retrieveExamples(message, RAG_SNIPPETS_PER_TURN);
 
   const text = await chatAnswer(runtime, { history, message, ragExamples, projectExcerpt });
   return { type: 'chat', text };
@@ -400,7 +515,12 @@ module.exports = {
   generateSite,
   downloadModel,
   buildGrammarV2,
+  buildMultiPageGrammar,
+  buildMultiPageSystemPrompt,
+  buildMultiPageUserPrompt,
   classifyIntent,
+  wantsMultiPage,
+  withPriorContext,
   extractNameFromMessage,
   buildGroundingBlock,
   buildChatAnswerPrompt,
