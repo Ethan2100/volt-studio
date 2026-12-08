@@ -21,7 +21,7 @@ Open the link, then download **Volt Studio Setup `<version>`.exe** from the rele
 
 ## Install
 
-1. Run **Volt Studio Setup 1.9.5.exe**.
+1. Run **Volt Studio Setup `<version>`.exe** (the file you downloaded).
 2. If Windows shows "Windows protected your PC", click **More info → Run anyway** (the app isn't code-signed).
 3. Click through the installer. You can choose a desktop shortcut and whether `.volt` files open in Volt Studio.
 
@@ -41,6 +41,37 @@ It installs just for you (no admin password needed) into `%LOCALAPPDATA%\Program
 - **Python** needs Python from python.org (tick "Add python.exe to PATH").
 - **Ruby** needs Ruby from rubyinstaller.org.
 - **HTML** pages open in a preview window; Sketch → Open Page in Browser opens them in your normal browser.
+
+## Building websites
+
+An `#html` program can be a complete small website in one file: pages with a menu, forms (text boxes, choices, tick boxes, sliders), Yes/No popups, pictures, rows and cards, and a three-colour brand theme. Back and Forward work, and the finished `index.html` opens straight in Chrome or uploads to any host. See [Websites: pages, menus and forms](docs/REFERENCE.md#websites-pages-menus-and-forms).
+
+```volt
+#html
+theme "#E8D9BF", "#2B1B12", "#B23A48"
+title "Cuppa Joy"
+menu "Home", "Order"
+let coffee = "Mocha"
+page "Home" {
+  button "Buy a coffee" { go "Order" }
+}
+page "Order" {
+  choose coffee "Coffee" from ["Cappuccino", "Mocha", "Americano"]
+  button "Place order" {
+    if confirm "Order a " + coffee + "?" { tell "Coming right up." }
+  }
+}
+```
+
+Three example sites come with Volt Studio (open them from the **Examples** tab):
+
+| Example | What it shows |
+|---|---|
+| [Cuppa Joy](examples/cuppa-joy/cuppa_joy.volt) | A coffee shop: menu with drawings, build-your-coffee order page with a live price, Yes/No confirm, customer details with tip and payment choice, a receipt, and a PIN-locked staff page for marking orders ready |
+| [Shelf Life](examples/shelf-life/shelf_life.volt) | A second-hand bookshop: search as you type, filter by shelf, a reading list saved in the browser, and a hold-a-book form |
+| [Pixel Jam](examples/pixel-jam/pixel_jam.volt) | A weekend game jam: a live countdown, the schedule, team sign-up with checks, and the list of teams |
+
+These sites have no server, so anything saved stays in that one browser. That's fine for demos and personal lists; real orders or staff logins need a backend.
 
 ## Editing, files and debugging
 

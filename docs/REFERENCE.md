@@ -15,6 +15,7 @@ every 500ms {
 
 1. [The first line: picking the output](#the-first-line-picking-the-output)
 1. [Scripts and web pages](#scripts-and-web-pages)
+1. [Websites: pages, menus and forms](#websites-pages-menus-and-forms)
 1. [Lists](#lists)
 1. [Games: canvas, sprites and keys](#games-canvas-sprites-and-keys)
 1. [3D game files: the player and World Studio](#3d-game-files-the-player-and-world-studio)
@@ -69,6 +70,7 @@ Most programs work with several first lines, so switching is just changing that 
 | Text variables, `number`, `text`, `length` | ✓ | ✓ | ✓ |
 | `ask` | `#micropython` only | ✓ | ✓ (a box on the page) |
 | `button`, `title`, `html`, `when key` | ✗ | ✗ | ✓ |
+| Websites: `page`, `menu`, `field`, `choose`, `confirm` … | ✗ | ✗ | ✓ |
 | `every`, `forever`, `wait`, functions, loops | ✓ | ✓ | ✓ |
 
 ## Scripts and web pages
@@ -268,6 +270,91 @@ Click on the page first so it has focus. Keys aren't counted while someone is ty
 | JavaScript | `node name.js` |
 | HTML | double-click `index.html` |
 
+## Websites: pages, menus and forms
+
+An `#html` program can be a whole small website: several pages with a menu, forms that remember what was typed, popups that ask yes or no, pictures, and three brand colours. It is still one `index.html` file that works when double-clicked, opened in Chrome, or uploaded to any web host.
+
+```volt
+#html
+theme "#E8D9BF", "#2B1B12", "#B23A48"     // main, ink, accent
+title "Cuppa Joy"
+menu "Home", "Order"
+
+let coffee = "Cappuccino"
+let name = ""
+
+page "Home" {
+  heading "Sit down. Stay a while."
+  picture "hero.svg", "A big mug of coffee"
+  button "Buy a coffee" { go "Order" }
+}
+
+page "Order" {
+  choose coffee "Coffee" from ["Cappuccino", "Mocha", "Americano"]
+  field name "Your name"
+  button "Place order" {
+    if trim(name) == "" {
+      tell "Please add your name."
+    } else if confirm "Order a " + coffee + " for " + name + "?" {
+      print "Thanks, " + name + "!"
+    }
+  }
+}
+
+print "Open every day, 7am to 7pm"         // after the pages: a footer on every page
+```
+
+### Pages
+
+| Command | What it does |
+|---|---|
+| `page "Order" { … }` | A page of the site. Its block runs each time the page is shown, so it always shows the latest values. Top level only. The first page is the one people land on |
+| `go "Order"` | Shows another page. The address changes to `#order`, so Back and Forward work and a page can be bookmarked. Going to the page you're already on redraws it, keeping the scroll position and the box being typed in - that's how a search box filters as you type |
+| `menu "Home", "Order", "Your details"` | A row of links to pages. The page being shown is highlighted. Pages left out of the menu (a staff page, say) can still be reached with `go` or a link to `#page-name` |
+| `currentPage()` | The name of the page being shown, for things like a clock in `every 1s` that should only update on one page |
+
+Things printed before the first `page` (a title, a menu) appear above every page; things printed after the pages (a footer) appear below every page. Variables keep their values while visitors move between pages; use `save` / `saved` to keep them after the browser is closed.
+
+### Laying out a page
+
+| Command | What it does |
+|---|---|
+| `heading "Our coffee"` | A section heading (`title` is the big one at the top of the site) |
+| `row { … }` | Puts the things made inside it side by side, wrapping onto new lines when there isn't room |
+| `row 3 { … }` | The same in 3 equal columns (1 to 6). Columns drop to two on tablets and one on phones |
+| `card { … }` | A box around the things made inside it. Cards in a `row` sit next to each other |
+| `picture "cup.svg", "A cappuccino"` | A picture from beside your .volt file (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`), packed into the page. The text after the comma describes it for screen readers; leave it out and the file name is used. A web address (`"https://…"`) works too |
+| `picture pics[i]` | A picture whose file name is worked out while the page runs. Every picture file named in quotes anywhere in the program (`let pics = ["a.png", "b.png"]`) is packed in, so the name is looked up among those |
+
+### Forms
+
+Each form piece is tied to a variable: it starts with the variable's value and changes it as the visitor types, ticks or picks. The variable must exist first (`let name = ""`). An optional `{ … }` block runs every time the answer changes.
+
+| Command | What it does |
+|---|---|
+| `field name "Your name"` | A text box. Add `secret` (a password box), `phone`, `email` or `long` (several lines) after the label: `field phone "Phone" phone` |
+| `choose size "Size" from ["Small", "Medium", "Large"]` | Pick one. Up to 8 choices show as buttons; more become a drop-down list. The variable must hold text |
+| `checkbox oatMilk "Oat milk (+KSh 50)"` | A tick box for a `true`/`false` variable |
+| `slider tip "Tip (%)" from 0 to 25` | A slider for a number variable, showing its value beside it |
+| `show "Total: " + total()` | Writing `show` once in the page puts a live line there; calling it again from a change block updates it in place |
+
+### Popups
+
+| Command | What it does |
+|---|---|
+| `confirm "Place this order?"` | A Yes / No popup. It's a condition, so it goes in an `if`: `if confirm "Sure?" { … }`. Enter means Yes; Escape or clicking outside means No |
+| `tell "Saved!"` | A message with an OK button. The program waits until it is closed |
+
+### Brand colours
+
+`theme main, ink, accent` sets the whole site's three colours (the rule of three): `main` is the page, `ink` is the text, and `accent` is buttons, the highlighted menu link and other things to press. Text on buttons is picked automatically (ink or white, whichever reads better), and cards and boxes adjust for light or dark themes. Fonts and anything else come from `##` CSS lines; a `## @import url(...)` line for a web font is moved to the top of the stylesheet so it always loads.
+
+Things to know:
+
+- Everything runs in the visitor's browser. There is no server, so `save` keeps data **in that one browser only** - fine for a shopping basket, a reading list or a demo, not for orders that staff must see on another device. A "staff PIN" checked inside the page only keeps a list off the customer's screen; anyone can read the page's code, so it isn't real security.
+- Put text that visitors typed on the page with `print`, `show` or `heading`, never inside `html "…"`: `print` always shows it as plain text, so a name like `<img …>` can't add code to the page.
+- `examples/cuppa-joy`, `examples/shelf-life` and `examples/pixel-jam` are three complete sites built this way: a coffee shop with ordering and a staff page, a bookshop with search-as-you-type and a saved reading list, and a game jam with a live countdown and team sign-up.
+
 ## Lists
 
 A list holds many values in one variable. Lists work in `#python`, `#ruby`, `#js` and `#html` (not on boards yet).
@@ -356,7 +443,7 @@ every frame {                         // 60 times a second
 | `audio hit = "hit1.mp3", "hit2.mp3"` | Loads sound files (`.mp3`, `.ogg`, `.wav`, `.m4a`) from beside your .volt file. Top level only. With several files, each play picks one at random, so repeated hits don't sound the same. Packed into the page like pictures |
 | `sound hit` | Plays a sound. Add `volume 40` (0-100) to make it quieter |
 | `volume 50` | How loud everything is: sounds, beeps and music. `volume 0` mutes the game |
-| `save "best", score` | Keeps a value (a number, text or a list) in this browser, even after the page is closed |
+| `save "best", score` | Keeps a value (a number, text, a list, or a list of [game types](#game-types-structs)) in this browser, even after the page is closed. Works on any `#html` page, not just games |
 | `saved("best", 0)` | Reads a saved value back, or the default if nothing is saved yet |
 
 Things to know:
@@ -1452,6 +1539,7 @@ print "5 squared is " + square(5)
 | `text(x)` | A number to text | `text(5)` → "5" |
 | `length(x)` | Number of characters | `length("hi")` → 2 |
 | `upper(x)` / `lower(x)` | Capitals / small letters | `lower("HI")` → "hi" |
+| `trim(x)` | Takes the spaces off both ends of some text, handy for form answers | `trim("  Amina ")` → "Amina" |
 | `contains(x, part)` | Is `part` inside `x`? | `contains("hello", "ell")` → true |
 | `dist(x1, y1, x2, y2)` | Straight-line distance between two points, rounded down | `dist(hero.x, hero.y, goblin.x, goblin.y)` |
 | `lerp(from, to, percent)` | The point `percent`% of the way from `from` to `to` | `lerp(0, 100, 25)` → 25 |
@@ -1477,6 +1565,8 @@ These four are for backend/data work rather than games or boards:
 | `writeFile(path, text)` | Saves text to a file, `true` if it worked (`#js` run with Node) | `writeFile("out.txt", report)` |
 | `envVar(name)` | An environment variable's value, or `""` if it isn't set (`#js` run with Node) | `envVar("API_KEY")` |
 | `fetchText(url)` | Downloads a URL and returns its text (`#js` and `#html`) | `fetchText("https://example.com/data.json")` |
+| `clock()` | The time now as text, in the visitor's own format (`#js` and `#html`) | `clock()` → `"14:05"` |
+| `secondsUntil(when)` | Whole seconds until a date and time, `0` once it has passed (`#js` and `#html`) | `secondsUntil("2027-02-19 18:00")` |
 
 `readFile`, `writeFile` and `envVar` only work when a `#js` program is actually run with Node (`node program.js`) - a web browser has no filesystem or environment variables, so they don't work in `#html` pages. `fetchText` works in both, since both Node and browsers can fetch a URL.
 
@@ -1643,6 +1733,17 @@ button "Click" { }
 when key "k" pressed { }
 html "<b>markup</b>"
 ## body { color: white; }    // CSS in #html
+
+theme "#E8D9BF", "#2B1B12", "#B23A48"   // websites (#html): main, ink, accent
+menu "Home", "Order"
+page "Home" { }   go "Order"   currentPage()
+heading "Our coffee"   row 3 { card { } }
+picture "cup.svg", "A cappuccino"
+field name "Your name" phone
+choose size "Size" from ["S", "M", "L"] { }
+checkbox oat "Oat milk"   slider tip "Tip" from 0 to 25
+if confirm "Sure?" { }   tell "Done!"
+trim(name)  clock()  secondsUntil("2027-02-19 18:00")
 
 let xs = [1, 2]              // lists (not on boards)
 add 3 to xs   xs[0] = 5   remove xs[1]
