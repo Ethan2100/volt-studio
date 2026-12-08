@@ -137,6 +137,11 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
         <button id="addVideoBtn" title="Import a background/promo video clip - plays muted, looping and automatically">▶ Video</button>
       </div>
       <div class="toolGroup">
+        <button id="addPromptBtn" title="Add an interaction prompt - a key + label you show/hide from a script when the player is near something, e.g. &quot;E: Open door&quot;">⌨ Prompt</button>
+        <button id="addDialogueBtn" title="Add a dialogue box or notification toast - shown and updated from any script by name">❝ Dialogue</button>
+        <button id="addTrackerBtn" title="Add a progress bar or text readout you can update from any script by name - health, quest progress, a counter...">▰ Tracker</button>
+      </div>
+      <div class="toolGroup">
         <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
         <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
       </div>
@@ -402,6 +407,31 @@ function addShape() {
   const el = { id: uid(), kind: 'shape', shapeType: 'circle', x: 20 + off, y: 20 + off, w: 16, h: 16, unit: 'pct', bg: '#8bc5ff', bg2: '#ffffff', gradientAngle: 90, color: '#1b1600', padding: 0, radius: 0, fontSize: 16, text: '', borderWidth: 0, borderColor: '#000000' };
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
 }
+// Game-UI pieces: unlike a box or button, each of these is given a stable
+// `name` right away and is meant to be shown/hidden/updated from ordinary
+// game code while the player is playing, not just clicked - an interaction
+// prompt near an object, a dialogue line or notification toast, and a
+// quest/health readout. See genVoltLines() for the voltShowPrompt() /
+// voltShowDialogue() / voltNotify() / voltSetTracker() functions this
+// wires up globally.
+function addPrompt() {
+  const off = cascade();
+  const n = ui.elements.filter((e) => e.kind === 'prompt').length + 1;
+  const el = { id: uid(), kind: 'prompt', name: 'Prompt ' + n, x: 20 + off, y: 70, w: 24, h: 9, unit: 'pct', bg: '#14181f', color: '#ffffff', padding: 8, radius: 8, fontSize: 14, text: 'Open door', keyLabel: 'E', startHidden: true };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addDialogue() {
+  const off = cascade();
+  const n = ui.elements.filter((e) => e.kind === 'dialogue').length + 1;
+  const el = { id: uid(), kind: 'dialogue', variant: 'dialogue', name: 'Dialogue ' + n, x: 10, y: 70, w: 80, h: 18, unit: 'pct', bg: '#12161f', color: '#ffffff', padding: 14, radius: 10, fontSize: 16, text: 'Hello there, traveler.', speaker: 'NPC', startHidden: true, toastDuration: 2600 };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addTracker() {
+  const off = cascade();
+  const n = ui.elements.filter((e) => e.kind === 'tracker').length + 1;
+  const el = { id: uid(), kind: 'tracker', variant: 'bar', name: 'Tracker ' + n, x: 20 + off, y: 6, w: 30, h: 6, unit: 'pct', bg: '#1b2130', borderWidth: 0, borderColor: '#000000', color: '#ffffff', fontSize: 13, padding: 0, radius: 999, text: 'Find 3 keys', trackerValue: 40, barColor: '#7db8ff', showLabel: true, startHidden: false };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
 function createButtonScript(el) {
   if (!projectOpen) { toast('Open or save this game in a project folder, then click "Create script" again.', true); renderProps(); return; }
   el.scriptPending = true; renderProps();
@@ -524,6 +554,42 @@ function renderStage() {
         if (el.kind === 'video') { media.muted = true; media.loop = true; media.autoplay = true; media.playsInline = true; }
         d.appendChild(media);
       } else { const p = document.createElement('span'); p.className = 'ph'; p.textContent = el.src ? `Saved - reopen the ${el.kind} to preview it again` : `(no ${el.kind})`; d.appendChild(p); }
+    } else if (el.kind === 'prompt') {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.gap = '8px';
+      if (!holoClass) d.style.background = bgValueFor(el);
+      d.style.color = el.color || '#fff'; d.style.padding = (el.padding || 0) + 'px'; d.style.fontSize = (el.fontSize || 16) + 'px';
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+      const key = document.createElement('span');
+      key.textContent = el.keyLabel || 'E';
+      key.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:1.8em;padding:.15em .4em;border-radius:5px;background:#fff;color:#111;font-weight:700;font-size:.9em;border:2px solid rgba(0,0,0,.25);flex:none';
+      const label = document.createElement('span'); label.textContent = el.text || '';
+      d.appendChild(key); d.appendChild(label);
+    } else if (el.kind === 'dialogue') {
+      d.style.display = 'flex'; d.style.flexDirection = 'column'; d.style.alignItems = 'flex-start'; d.style.justifyContent = 'flex-start'; d.style.textAlign = 'left'; d.style.gap = '4px';
+      if (!holoClass) d.style.background = bgValueFor(el);
+      d.style.color = el.color || '#fff'; d.style.padding = (el.padding || 0) + 'px'; d.style.fontSize = (el.fontSize || 16) + 'px';
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+      if ((el.variant || 'dialogue') === 'dialogue' && el.speaker) {
+        const sp = document.createElement('div'); sp.textContent = el.speaker; sp.style.cssText = 'font-weight:700;opacity:.85'; d.appendChild(sp);
+      }
+      const body = document.createElement('div'); body.textContent = el.text || ''; d.appendChild(body);
+    } else if (el.kind === 'tracker' && (el.variant || 'text') === 'bar') {
+      d.style.position = 'relative'; d.style.overflow = 'hidden';
+      d.style.background = bgValueFor(el);
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+      const pct = clamp(Number(el.trackerValue) || 0, 0, 100);
+      const fill = document.createElement('div');
+      fill.style.cssText = `position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:${cssVal(el.barColor, '#7db8ff')};transition:width .2s ease`;
+      d.appendChild(fill);
+      if (el.showLabel) {
+        const lbl = document.createElement('div');
+        lbl.style.cssText = 'position:relative;z-index:1;display:flex;align-items:center;justify-content:center;height:100%;font-weight:600;';
+        lbl.textContent = Math.round(pct) + '%';
+        d.appendChild(lbl);
+      }
     } else {
       if (!holoClass) d.style.background = bgValueFor(el);
       d.style.color = el.color || '#000';
@@ -739,6 +805,9 @@ window.addEventListener('resize', () => renderStage());
 function layerLabel(el) {
   if (el.kind === 'image' || el.kind === 'video') return el.name || (el.kind === 'video' ? 'Video' : 'Image');
   if (el.kind === 'shape') return el.text || SHAPE_LABELS[el.shapeType || 'rectangle'] || 'Shape';
+  if (el.kind === 'prompt') return el.name || 'Prompt';
+  if (el.kind === 'dialogue') return el.name || ((el.variant || 'dialogue') === 'toast' ? 'Notification' : 'Dialogue');
+  if (el.kind === 'tracker') return el.name || ((el.variant || 'text') === 'bar' ? 'Progress bar' : 'Tracker');
   return el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1));
 }
 function layerIcon(el) {
@@ -746,6 +815,9 @@ function layerIcon(el) {
   if (el.kind === 'image') return '▧';
   if (el.kind === 'video') return '▶';
   if (el.kind === 'shape') return SHAPE_ICONS[el.shapeType || 'rectangle'] || '◆';
+  if (el.kind === 'prompt') return '⌨';
+  if (el.kind === 'dialogue') return '❝';
+  if (el.kind === 'tracker') return '▰';
   return '▭';
 }
 function renderLayers() {
@@ -866,7 +938,53 @@ function renderProps() {
       <option value="star"${shapeType === 'star' ? ' selected' : ''}>Star</option>
     </select></div>`;
   }
-  if (one && !isMedia(one)) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
+  // Game-UI pieces (prompt/dialogue/tracker) are all named, so a script
+  // elsewhere in the game can show/hide/update them by that name - the
+  // same idea as a button's "callable from any script" screen functions,
+  // just per-piece instead of per-screen.
+  if (one && (one.kind === 'prompt' || one.kind === 'dialogue' || one.kind === 'tracker')) {
+    h += `<div class="field"><label>Name (used to show/hide/update it from a script)</label><input type="text" data-f="name" value="${esc(one.name || '')}" placeholder="e.g. DoorPrompt"></div>`;
+  }
+  if (one && one.kind === 'prompt') {
+    h += `<div class="field"><label>Key / button glyph</label><input type="text" data-f="keyLabel" maxlength="3" value="${esc(one.keyLabel || '')}" placeholder="E"></div>`;
+  }
+  if (one && one.kind === 'dialogue') {
+    const variant = one.variant || 'dialogue';
+    h += `<div class="field"><label>Type</label><select data-f7="variant">
+      <option value="dialogue"${variant === 'dialogue' ? ' selected' : ''}>Dialogue box (speaker + text)</option>
+      <option value="toast"${variant === 'toast' ? ' selected' : ''}>Notification toast (auto-hides)</option>
+    </select></div>`;
+    if (variant === 'dialogue') h += `<div class="field"><label>Speaker name (optional)</label><input type="text" data-f="speaker" value="${esc(one.speaker || '')}" placeholder="NPC"></div>`;
+    if (variant === 'toast') h += `<div class="field"><label>Auto-hide after (ms)</label><input type="number" min="200" max="20000" step="100" data-f="toastDuration" value="${one.toastDuration || 2600}"></div>`;
+  }
+  if (one && one.kind === 'tracker') {
+    const variant = one.variant || 'text';
+    h += `<div class="field"><label>Type</label><select data-f7="variant">
+      <option value="text"${variant === 'text' ? ' selected' : ''}>Text readout (set from code)</option>
+      <option value="bar"${variant === 'bar' ? ' selected' : ''}>Progress bar (0-100%)</option>
+    </select></div>`;
+    if (variant === 'bar') {
+      h += `<div class="field"><label>Starting value (%)</label><input type="number" min="0" max="100" data-f="trackerValue" value="${one.trackerValue == null ? 40 : one.trackerValue}"></div>`;
+      h += `<div class="field"><label>Fill colour</label><div class="swatch"><input type="color" data-f="barColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(one.barColor || '') ? one.barColor : '#7db8ff'}"><input type="text" data-f="barColor" value="${esc(one.barColor || '')}" placeholder="#7db8ff"></div></div>`;
+      h += `<div class="field"><label><input type="checkbox" data-fchk="showLabel" ${one.showLabel ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Show a "%" label on the bar</label></div>`;
+    }
+  }
+  if (one && (one.kind === 'prompt' || one.kind === 'dialogue' || one.kind === 'tracker')) {
+    h += `<div class="field"><label><input type="checkbox" data-fchk="startHidden" ${one.startHidden ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Hidden until shown by a script</label></div>`;
+  }
+  if (one && !isMedia(one) && !(one.kind === 'tracker' && (one.variant || 'text') === 'bar')) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
+  if (one && one.kind === 'prompt') {
+    h += `<div class="field"><div class="scriptbox">Callable from any script: <code>voltShowPrompt(${jstr(one.name || '')})</code>, <code>voltHidePrompt(...)</code>, <code>voltTogglePrompt(...)</code></div></div>`;
+  }
+  if (one && one.kind === 'dialogue') {
+    const variant = one.variant || 'dialogue';
+    h += variant === 'toast'
+      ? `<div class="field"><div class="scriptbox">Callable from any script: <code>voltNotify(${jstr(one.name || '')}, "New text")</code></div></div>`
+      : `<div class="field"><div class="scriptbox">Callable from any script: <code>voltShowDialogue(${jstr(one.name || '')}, "New text", "Speaker")</code>, <code>voltHideDialogue(...)</code></div></div>`;
+  }
+  if (one && one.kind === 'tracker') {
+    h += `<div class="field"><div class="scriptbox">Callable from any script: <code>voltSetTracker(${jstr(one.name || '')}, ${(one.variant || 'text') === 'bar' ? '75' : '"3 / 5 keys"'})</code></div></div>`;
+  }
   if (!els.every(isMedia)) {
     const bgStyle = els[0].bgStyle || 'solid';
     h += `<div class="field"><label>Background</label><div class="swatch"><input type="color" data-f="bgSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg || '') ? els[0].bg : '#000000'}"><input type="text" data-f="bg" value="${esc(els[0].bg || '')}" placeholder="transparent"><button type="button" data-act="bgInvisible" title="Make the background fully transparent">Invisible</button></div>
@@ -1004,12 +1122,28 @@ function wireProps(els, one) {
       else if (f === 'shadowColor') { for (const e of els) e.shadowColor = inp.value; const sw = box.querySelector('[data-f="shadowColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'vfxColorSwatch') { if (one) one.vfxColor = inp.value; const t = box.querySelector('[data-f="vfxColor"]'); if (t) t.value = inp.value; }
       else if (f === 'vfxColor') { if (one) one.vfxColor = inp.value; const sw = box.querySelector('[data-f="vfxColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
-      else if (f === 'text') { if (one) one.text = inp.value; }
+      else if (f === 'barColorSwatch') { if (one) one.barColor = inp.value; const t = box.querySelector('[data-f="barColor"]'); if (t) t.value = inp.value; }
+      else if (f === 'barColor') { if (one) one.barColor = inp.value; const sw = box.querySelector('[data-f="barColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'text' || f === 'name' || f === 'keyLabel' || f === 'speaker') { if (one) one[f] = inp.value; }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
     };
     inp.addEventListener('input', apply);
-    inp.addEventListener('change', () => { apply(); commit(); if (f === 'text') renderLayers(); });
+    inp.addEventListener('change', () => { apply(); commit(); if (f === 'text' || f === 'name') renderLayers(); });
+  });
+  box.querySelectorAll('[data-fchk]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const f = inp.dataset.fchk;
+      if (one) one[f] = inp.checked;
+      renderStage(); renderProps(); commit(); persist();
+    });
+  });
+  box.querySelectorAll('[data-f7]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const f = inp.dataset.f7;
+      if (f === 'variant' && one) one.variant = inp.value;
+      renderStage(); renderProps(); commit(); persist();
+    });
   });
   if (one) {
     box.querySelectorAll('[data-pos]').forEach((inp) => {
@@ -1261,6 +1395,7 @@ function genVoltLines() {
   const multi = doc.screens.length > 1;
   const anyHolo = doc.screens.some((s) => s.elements.some((el) => holoClassFor(el)));
   const anyAnim = doc.screens.some((s) => s.elements.some((el) => animClassFor(el)));
+  const anyGameUI = doc.screens.some((s) => s.elements.some((el) => el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker'));
   const lines = ['// --- UI Maker: generated HTML UI - edit freely from here down ---'];
   const seenMedia = new Set();
   for (const s of doc.screens) for (const el of s.elements) {
@@ -1282,6 +1417,27 @@ function genVoltLines() {
     lines.push("# function voltHideScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = 'none'; }");
     lines.push("# function voltToggleScreen(n) { var e = __voltUiScreenEl(n); if (e) e.style.display = (e.style.display === 'none' ? '' : 'none'); }");
   }
+  // Interaction prompts, dialogue/toast boxes and HUD trackers are all
+  // named pieces (see addPrompt/addDialogue/addTracker above) meant to be
+  // driven from ordinary gameplay code, not just clicked - looked up the
+  // same way voltShowScreen() looks up a screen by name, but by a per-piece
+  // id map instead so these never collide with screen names. A dialogue/
+  // toast's text (and a dialogue's speaker) and a tracker's fill/label are
+  // found via a direct reference stashed on the element itself at creation
+  // time (__voltTextEl/__voltSpeakerEl/__voltFillEl/__voltLabelEl) rather
+  // than a CSS-class query, so there's nothing for a user's own stylesheet
+  // to accidentally clash with.
+  if (anyGameUI) {
+    lines.push('# window.__voltUiElMap = window.__voltUiElMap || {};');
+    lines.push("# function __voltUiEl(n) { var id = window.__voltUiElMap[n]; return id != null ? document.getElementById('ui_el_' + id) : null; }");
+    lines.push("# function voltShowPrompt(n) { var e = __voltUiEl(n); if (e) e.style.display = ''; }");
+    lines.push("# function voltHidePrompt(n) { var e = __voltUiEl(n); if (e) e.style.display = 'none'; }");
+    lines.push("# function voltTogglePrompt(n) { var e = __voltUiEl(n); if (e) e.style.display = (e.style.display === 'none' ? '' : 'none'); }");
+    lines.push("# function voltShowDialogue(n, text, speaker) { var e = __voltUiEl(n); if (!e) return; if (text != null && e.__voltTextEl) e.__voltTextEl.textContent = text; if (speaker != null && e.__voltSpeakerEl) e.__voltSpeakerEl.textContent = speaker; e.style.display = ''; }");
+    lines.push("# function voltHideDialogue(n) { var e = __voltUiEl(n); if (e) e.style.display = 'none'; }");
+    lines.push("# function voltNotify(n, text, ms) { var e = __voltUiEl(n); if (!e) return; if (text != null && e.__voltTextEl) e.__voltTextEl.textContent = text; e.style.display = ''; clearTimeout(e.__voltUiTimer); var dur = (ms != null ? ms : (Number(e.dataset.duration) || 2600)); e.__voltUiTimer = setTimeout(function () { e.style.display = 'none'; }, dur); }");
+    lines.push("# function voltSetTracker(n, value) { var e = __voltUiEl(n); if (!e) return; if (e.__voltFillEl) { var v2 = Math.max(0, Math.min(100, Number(value) || 0)); e.__voltFillEl.style.width = v2 + '%'; if (e.__voltLabelEl) e.__voltLabelEl.textContent = Math.round(v2) + '%'; } else { e.textContent = String(value); } }");
+  }
   for (const s of doc.screens) {
     const target = multi ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : 'document.body';
     if (multi) {
@@ -1296,6 +1452,35 @@ function genVoltLines() {
       // shape only differs in its outline (clip-path or border-radius:50%,
       // both already baked into `style` by styleFor()).
       if (el.kind === 'box' || el.kind === 'shape') lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)}; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      else if (el.kind === 'prompt') {
+        const name = el.name || ('Prompt ' + el.id);
+        const extra = 'align-items:center;justify-content:center;gap:8px;' + (el.startHidden ? 'display:none;' : '');
+        lines.push(`# window.__voltUiElMap[${jstr(name)}] = ${el.id};`);
+        lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; const k = document.createElement('span'); k.textContent = ${jstr(el.keyLabel || 'E')}; k.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:1.8em;padding:.15em .4em;border-radius:5px;background:#fff;color:#111;font-weight:700;font-size:.9em;border:2px solid rgba(0,0,0,.25);flex:none'; const l = document.createElement('span'); l.textContent = ${jstr(el.text || '')}; v.appendChild(k); v.appendChild(l); ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (el.kind === 'dialogue') {
+        const name = el.name || ('Dialogue ' + el.id);
+        const variant = el.variant || 'dialogue';
+        const extra = 'flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:left;gap:4px;' + (el.startHidden ? 'display:none;' : '');
+        const speakerCode = (variant === 'dialogue' && el.speaker) ? `const sp = document.createElement('div'); sp.style.cssText = 'font-weight:700;opacity:.85'; sp.textContent = ${jstr(el.speaker)}; v.appendChild(sp); v.__voltSpeakerEl = sp; ` : '';
+        const durAttr = variant === 'toast' ? `v.dataset.duration = ${jstr(String(el.toastDuration || 2600))}; ` : '';
+        lines.push(`# window.__voltUiElMap[${jstr(name)}] = ${el.id};`);
+        lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; ${durAttr}${speakerCode}const b = document.createElement('div'); b.textContent = ${jstr(el.text || '')}; v.appendChild(b); v.__voltTextEl = b; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (el.kind === 'tracker') {
+        const name = el.name || ('Tracker ' + el.id);
+        const variant = el.variant || 'text';
+        lines.push(`# window.__voltUiElMap[${jstr(name)}] = ${el.id};`);
+        if (variant === 'bar') {
+          const extra = 'position:relative;overflow:hidden;' + (el.startHidden ? 'display:none;' : '');
+          const pct = clamp(Number(el.trackerValue) || 0, 0, 100);
+          const labelCode = el.showLabel ? `const lb = document.createElement('div'); lb.style.cssText = 'position:relative;z-index:1;display:flex;align-items:center;justify-content:center;height:100%;font-weight:600;'; lb.textContent = ${jstr(Math.round(pct) + '%')}; v.appendChild(lb); v.__voltLabelEl = lb; ` : '';
+          lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; const f = document.createElement('div'); f.style.cssText = ${jstr(`position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:${cssVal(el.barColor, '#7db8ff')};transition:width .2s ease`)}; v.appendChild(f); v.__voltFillEl = f; ${labelCode}${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        } else {
+          const extra = el.startHidden ? 'display:none;' : '';
+          lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.textContent = ${jstr(el.text || '')}; v.style.cssText = ${jstr(style + extra)}; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        }
+      }
       else if (isMediaKind(el.kind) && el.src) {
         const mv = mediaVar(el);
         const mediaCls = cls ? `${mv}.className = ${jstr(cls)}; ` : '';
@@ -1357,6 +1542,9 @@ $('#addButtonBtn').onclick = addButton;
 $('#addShapeBtn').onclick = addShape;
 $('#addImageBtn').onclick = pickImageAndAdd;
 $('#addVideoBtn').onclick = pickVideoAndAdd;
+$('#addPromptBtn').onclick = addPrompt;
+$('#addDialogueBtn').onclick = addDialogue;
+$('#addTrackerBtn').onclick = addTracker;
 $('#btnInsert').onclick = () => {
   const code = genCode(); if (!code) { toast('Add a box, button, shape, image or video first.', true); return; }
   toHost('insert', { code });
