@@ -15,6 +15,13 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#1b1600
 button.primary:hover{background:#ffdc66;border-color:#ffdc66;box-shadow:0 2px 10px rgba(255,210,63,.35)}
 button.danger{background:#3a1d24;border-color:var(--danger);color:#ffb3bf}
 button.danger:hover{background:#4a232b}
+/* Game / Website target switch - which one is lit says what the UI is being built for */
+.modeSwitch{display:flex;border:1px solid var(--line2);border-radius:var(--radius);overflow:hidden;flex:none;margin-right:6px}
+.modeSwitch button{border:0;border-radius:0;background:transparent;color:var(--muted);padding:5px 10px;font-size:12px}
+.modeSwitch button+button{border-left:1px solid var(--line2)}
+.modeSwitch button.on{background:var(--accent);color:#1b1600;font-weight:700}
+body.mode-website .gameOnly{display:none !important}
+body.mode-game .webOnly{display:none !important}
 button.on{background:#3a3417;border-color:var(--accent);color:var(--accent)}
 input,select,textarea{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-sm);padding:5px 7px;width:100%;user-select:text;transition:border-color .12s}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent2);box-shadow:0 0 0 2px rgba(125,184,255,.18)}
@@ -138,6 +145,10 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
   <header>
     <b>⚡ VOLT <span>UI MAKER</span></b>
     <div class="toolbar">
+      <div class="modeSwitch" id="modeSwitch" role="group" aria-label="What this UI is for">
+        <button type="button" data-mode="game" title="Building a game's HUD and menus (World Studio / a Volt game): the UI floats above the game, the HUD lets clicks through to the game, and prompts/dialogue are available">🎮 Game</button>
+        <button type="button" data-mode="website" title="Building a web page: each screen becomes a section of the page (popups become overlays), web screen sizes, link buttons and a full HTML page export">🌐 Website</button>
+      </div>
       <div class="toolGroup">
         <button id="addBoxBtn" title="Add a positioned box - use it for panels, labels or HUD readouts">▭ Box</button>
         <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
@@ -146,8 +157,8 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
         <button id="addVideoBtn" title="Import a video clip - a background loop, promo or cutscene; volume, looping, autoplay and player controls are set in its properties">▶ Video</button>
       </div>
       <div class="toolGroup">
-        <button id="addPromptBtn" title="Add an interaction prompt - a key + label you show/hide from a script when the player is near something, e.g. &quot;E: Open door&quot;">⌨ Prompt</button>
-        <button id="addDialogueBtn" title="Add a dialogue box or notification toast - shown and updated from any script by name">❝ Dialogue</button>
+        <button id="addPromptBtn" class="gameOnly" title="Add an interaction prompt - a key + label you show/hide from a script when the player is near something, e.g. &quot;E: Open door&quot;">⌨ Prompt</button>
+        <button id="addDialogueBtn" class="gameOnly" title="Add a dialogue box or notification toast - shown and updated from any script by name">❝ Dialogue</button>
         <button id="addTrackerBtn" title="Add a progress bar or text readout you can update from any script by name - health, quest progress, a counter...">▰ Tracker</button>
       </div>
       <div class="toolGroup">
@@ -159,7 +170,8 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
       <button id="btnWide" title="More room to work with">⬌ Wide panel</button>
       <span class="spacer"></span>
       <div class="toolGroup">
-        <button id="btnCopy" title="Copy the generated Volt code to your clipboard">Copy code</button>
+        <button id="btnCopy" title="Copy plain JavaScript that builds this UI - paste it into a &lt;script&gt; tag on any HTML page">Copy code</button>
+        <button id="btnCopyHtml" class="webOnly" title="Copy a complete, ready-to-save index.html page containing this UI">Copy HTML page</button>
         <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
       </div>
     </div>
@@ -179,12 +191,19 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const jstr = (s) => JSON.stringify(String(s == null ? '' : s));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const round1 = (n) => Math.round(n * 10) / 10;
-const PRESETS = [
+const PRESETS_GAME = [
   { label: 'Landscape 1280×720', w: 1280, h: 720 },
   { label: 'Widescreen 1920×1080', w: 1920, h: 1080 },
   { label: 'Portrait phone 390×844', w: 390, h: 844 },
   { label: 'Square 800×800', w: 800, h: 800 },
 ];
+const PRESETS_WEB = [
+  { label: 'Desktop 1440×900', w: 1440, h: 900 },
+  { label: 'Laptop 1280×800', w: 1280, h: 800 },
+  { label: 'Tablet 768×1024', w: 768, h: 1024 },
+  { label: 'Mobile 390×844', w: 390, h: 844 },
+];
+function presetsFor() { return doc.target === 'website' ? PRESETS_WEB : PRESETS_GAME; }
 
 let nextId = 1;
 const uid = () => nextId++;
@@ -197,7 +216,9 @@ const uid = () => nextId++;
 //  rest of the file can keep reading/writing `ui.elements` etc. exactly
 //  as a single-screen version would.
 // ---------------------------------------------------------------------
-const doc = { screens: [], activeScreenId: null, presets: [] };
+// target: 'game' (HUD/menus over a game) or 'website' (sections of a web page) -
+// changes the toolbar, size presets and how genVoltLines() lays the UI out.
+const doc = { screens: [], activeScreenId: null, presets: [], target: 'game' };
 let ui = null;
 function setActiveScreen(id) { doc.activeScreenId = id; ui = doc.screens.find((s) => s.id === id) || doc.screens[0]; }
 function newScreen(name, visibleAtStart) {
@@ -285,6 +306,7 @@ function persist() {
         activeScreenId: doc.activeScreenId,
         screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, elements: s.elements.map(stripRuntime) })),
         presets: doc.presets.map((p) => ({ id: p.id, name: p.name, el: stripRuntime(p.el) })),
+        target: doc.target,
       };
       const req2 = host.req++;
       host.waiting.set(req2, () => {});
@@ -320,6 +342,8 @@ function hydrate(m) {
     doc.screens = [{ id: uid(), name: 'Screen 1', canvasW: saved.canvasW || 1280, canvasH: saved.canvasH || 720, visibleAtStart: true, elements: saved.elements }];
     setActiveScreen(doc.screens[0].id);
   }
+  doc.target = (saved && saved.target === 'website') ? 'website' : 'game';
+  applyMode();
   doc.presets = (saved && Array.isArray(saved.presets)) ? saved.presets.map((p) => ({ id: p.id, name: p.name || 'Preset', el: p.el })) : [];
   // Recompute the id counter across every screen, every element and every
   // preset, so newly-added pieces never collide with anything just loaded.
@@ -400,9 +424,12 @@ function addBox() {
 }
 function addButton() {
   const off = cascade();
-  const el = { id: uid(), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Button', action: 'script', file: '', fn: '', targetScreen: null, scriptPending: false };
+  // On a website a button is usually a link, so don't create a script file
+  // nobody asked for - it can still be switched to "Run a script" any time.
+  const web = doc.target === 'website';
+  const el = { id: uid(), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: 'Button', action: web ? 'link' : 'script', linkUrl: '', linkNewTab: false, file: '', fn: '', targetScreen: null, scriptPending: false };
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
-  createButtonScript(el);
+  if (!web) createButtonScript(el);
 }
 // Shapes are decorative, non-interactive pieces: circle, triangle, diamond,
 // pentagon, hexagon or star (plus a plain rectangle, mainly useful once you
@@ -1063,8 +1090,13 @@ function renderProps() {
       <option value="showScreen"${action === 'showScreen' ? ' selected' : ''}>Show another screen</option>
       <option value="hideScreen"${action === 'hideScreen' ? ' selected' : ''}>Hide a screen</option>
       <option value="toggleScreen"${action === 'toggleScreen' ? ' selected' : ''}>Toggle a screen</option>
+      <option value="link"${action === 'link' ? ' selected' : ''}>Open a link</option>
     </select></div>`;
-    if (action === 'script') {
+    if (action === 'link') {
+      h += `<div class="field"><label>Link (URL, page or #section)</label><input type="text" data-f="linkUrl" value="${esc(one.linkUrl || '')}" placeholder="https://example.com or about.html"></div>`;
+      h += `<div class="field"><label><input type="checkbox" data-fchk="linkNewTab" ${one.linkNewTab ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Open in a new tab</label></div>`;
+      if (one.linkUrl && !safeLinkUrl(one.linkUrl)) h += '<div class="field"><div class="scriptbox">That kind of link (javascript:, data:...) is not allowed - use a web address or a page/file name.</div></div>';
+    } else if (action === 'script') {
       h += '<div class="field"><label>Script</label>';
       if (one.scriptPending) h += '<div class="scriptbox">Creating the script file…</div>';
       else if (one.fn) h += `<div class="scriptbox">Runs <b>${esc(one.fn)}()</b> in <b>${esc(one.file)}</b></div><button type="button" data-act="openScript">Open script</button>`;
@@ -1149,7 +1181,7 @@ function wireProps(els, one) {
       else if (f === 'vfxColor') { if (one) one.vfxColor = inp.value; const sw = box.querySelector('[data-f="vfxColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'barColorSwatch') { if (one) one.barColor = inp.value; const t = box.querySelector('[data-f="barColor"]'); if (t) t.value = inp.value; }
       else if (f === 'barColor') { if (one) one.barColor = inp.value; const sw = box.querySelector('[data-f="barColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
-      else if (f === 'text' || f === 'name' || f === 'keyLabel' || f === 'speaker') { if (one) one[f] = inp.value; }
+      else if (f === 'text' || f === 'name' || f === 'keyLabel' || f === 'speaker' || f === 'linkUrl') { if (one) one[f] = inp.value; }
       else if (f === 'videoVolume') { const v = clamp(Number(inp.value) || 0, 0, 100); if (one) one.videoVolume = v; box.querySelectorAll('[data-f="videoVolume"]').forEach((o) => { if (o !== inp) o.value = v; }); }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
@@ -1193,7 +1225,7 @@ function wireProps(els, one) {
           // wired to "Show/Hide/Toggle a screen" works immediately when
           // there's only one other screen to pick - not just once the
           // user happens to touch the (already-shown-selected) dropdown.
-          if (inp.value !== 'script') {
+          if (inp.value !== 'script' && inp.value !== 'link') {
             const others = doc.screens.filter((s) => s.id !== doc.activeScreenId);
             if (!others.some((s) => s.id === one.targetScreen)) one.targetScreen = others.length ? others[0].id : null;
           }
@@ -1252,12 +1284,13 @@ function wireProps(els, one) {
 function renderAll() { renderStage(); renderLayers(); renderProps(); renderPresets(); syncVisibleCheckbox(); updateUndoButtons(); }
 function fillPresetSelect() {
   const s = $('#preset');
-  s.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('') + '<option value="-1">Custom (keep current)</option>';
-  const idx = PRESETS.findIndex((p) => p.w === ui.canvasW && p.h === ui.canvasH);
+  const list = presetsFor();
+  s.innerHTML = list.map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('') + '<option value="-1">Custom (keep current)</option>';
+  const idx = list.findIndex((p) => p.w === ui.canvasW && p.h === ui.canvasH);
   s.value = idx >= 0 ? idx : -1;
 }
 $('#preset').addEventListener('change', () => {
-  const p = PRESETS[Number($('#preset').value)]; if (!p) return;
+  const p = presetsFor()[Number($('#preset').value)]; if (!p) return;
   ui.canvasW = p.w; ui.canvasH = p.h; renderAll(); commit(); persist();
 });
 $('#btnUndo').onclick = undo;
@@ -1297,7 +1330,7 @@ function videoPlaybackFor(el, v) {
   const controls = !!el.videoControls;
   let s = '';
   if (!loop) s += ` ${v}.loop = false;`;
-  if (controls) s += ` ${v}.controls = true;`;
+  if (controls) s += ` ${v}.controls = true; ${v}.style.pointerEvents = 'auto';`;
   if (vol !== 1) s += ` ${v}.volume = ${vol};`;
   if (!autoplay) s += ` ${v}.autoplay = false; ${v}.pause();`;
   if (!muted) {
@@ -1503,11 +1536,26 @@ function genVoltLines() {
     lines.push("# function voltNotify(n, text, ms) { var e = __voltUiEl(n); if (!e) return; if (text != null && e.__voltTextEl) e.__voltTextEl.textContent = text; e.style.display = ''; clearTimeout(e.__voltUiTimer); var dur = (ms != null ? ms : (Number(e.dataset.duration) || 2600)); e.__voltUiTimer = setTimeout(function () { e.style.display = 'none'; }, dur); }");
     lines.push("# function voltSetTracker(n, value) { var e = __voltUiEl(n); if (!e) return; if (e.__voltFillEl) { var v2 = Math.max(0, Math.min(100, Number(value) || 0)); e.__voltFillEl.style.width = v2 + '%'; if (e.__voltLabelEl) e.__voltLabelEl.textContent = Math.round(v2) + '%'; } else { e.textContent = String(value); } }");
   }
+  // Game: everything lives in one fixed layer above the game canvas, so a
+  // canvas created later can't cover it. The layer (and the HUD screens in
+  // it) let clicks fall through to the game; buttons opt back in, and a
+  // screen hidden at start (a pause menu, inventory...) catches clicks while
+  // it's open, like a modal. Website: each screen visible at start is a
+  // section in the normal page flow, centred at its design width and
+  // keeping its aspect ratio; a screen hidden at start is a popup overlay.
+  const game = doc.target !== 'website';
+  const root = game ? "document.getElementById('volt-ui-layer')" : 'document.body';
+  if (game) lines.push("# (() => { if (!document.getElementById('volt-ui-layer')) { const L = document.createElement('div'); L.id = 'volt-ui-layer'; L.style.cssText = 'position:fixed;inset:0;z-index:1000;pointer-events:none'; document.body.appendChild(L); } })();");
   for (const s of doc.screens) {
-    const target = multi ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : 'document.body';
-    if (multi) {
-      lines.push(`# window.__voltUiNameToId[${jstr(s.name)}] = ${s.id};`);
-      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = 'position:absolute;inset:0;display:${s.visibleAtStart ? 'block' : 'none'}'; document.body.appendChild(e); })();`);
+    const container = multi || !game;
+    const target = container ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : root;
+    if (multi) lines.push(`# window.__voltUiNameToId[${jstr(s.name)}] = ${s.id};`);
+    if (container) {
+      const shown = s.visibleAtStart ? 'block' : 'none';
+      const css = game ? `position:absolute;inset:0;display:${shown};pointer-events:${s.visibleAtStart ? 'none' : 'auto'}`
+        : s.visibleAtStart ? `position:relative;width:100%;max-width:${s.canvasW}px;margin:0 auto;aspect-ratio:${s.canvasW} / ${s.canvasH};display:block`
+        : 'position:fixed;inset:0;z-index:1000;display:none';
+      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}'; ${root}.appendChild(e); })();`);
     }
     for (const el of s.elements) {
       const style = styleFor(el);
@@ -1555,6 +1603,10 @@ function genVoltLines() {
         const action = el.action || 'script';
         let call;
         if (action === 'script') call = el.fn ? `if (!__stopped) ${el.fn}().catch(__error);` : '/* this button has no script yet - open it in the UI Maker panel and press "Create script" */';
+        else if (action === 'link') {
+          const u = safeLinkUrl(el.linkUrl);
+          call = !u ? '/* set a link for this button in the UI Maker panel */' : el.linkNewTab ? `window.open(${jstr(u)}, '_blank', 'noopener');` : `window.location.href = ${jstr(u)};`;
+        }
         else {
           const dest = doc.screens.find((x) => x.id === el.targetScreen);
           const fn = action === 'showScreen' ? 'voltShowScreen' : action === 'hideScreen' ? 'voltHideScreen' : 'voltToggleScreen';
@@ -1564,7 +1616,7 @@ function genVoltLines() {
         // border width - styleFor() already emitted the real `border:` rule
         // in `style` when they have, and this would otherwise override it
         // (later properties win in an inline style string).
-        const borderReset = Math.max(0, Number(el.borderWidth) || 0) > 0 ? 'cursor:pointer;' : 'border:0;cursor:pointer;';
+        const borderReset = (Math.max(0, Number(el.borderWidth) || 0) > 0 ? 'cursor:pointer;' : 'border:0;cursor:pointer;') + (game ? 'pointer-events:auto;' : '');
         lines.push(`# (() => { const v = document.createElement('button'); ${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} }; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
     }
@@ -1601,6 +1653,49 @@ function toPlainJs(lines) {
   });
 }
 function genCode() { const lines = genVoltLines(); return lines.length ? lines.join('\n') + '\n' : ''; }
+// A whole standalone page around the plain-JS output, for Website mode's
+// "Copy HTML page". Imported media keep their project-relative paths
+// (Assets/...), so save the page in the project folder for them to load.
+function genHtmlPage() {
+  const js = genPlainCode(); if (!js) return '';
+  const title = (doc.screens[0] && doc.screens[0].name) || 'Page';
+  return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+    + `<title>${esc(title)}</title>\n<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>\n</head>\n<body>\n<script>\n`
+    + js.replace(/<\/script/gi, '<\\/script') + '<' + '/script>\n</body>\n</html>\n'; // split so this file's own <script> block isn't closed early
+}
+// Link buttons: web addresses, relative pages/files, #anchors and mailto/tel
+// only - never javascript:/data:/vbscript:, which would run code on click.
+function safeLinkUrl(u) {
+  const v = String(u || '').trim();
+  if (!v) return '';
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(v.replace(/[\s\u0000-\u001f]/g, ''));
+  if (scheme && !/^(https?|mailto|tel)$/i.test(scheme[1])) return '';
+  return v;
+}
+// Switches the panel between building a game's UI and a web page's: the
+// toolbar (game-only pieces, an HTML export), size presets and wording all
+// follow doc.target; genVoltLines() reads it for the layout.
+function applyMode() {
+  const web = doc.target === 'website';
+  document.body.classList.toggle('mode-website', web);
+  document.body.classList.toggle('mode-game', !web);
+  document.querySelectorAll('#modeSwitch [data-mode]').forEach((b) => { const on = b.dataset.mode === doc.target; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  const ins = $('#btnInsert');
+  ins.textContent = web ? 'Insert into page' : 'Insert into game';
+  ins.title = web ? 'Paste the generated Volt code at your cursor in the editor (an #html page)' : 'Paste the generated Volt code at your cursor in the editor';
+  const vis = $('#chkVisibleStart').parentElement;
+  vis.title = web ? 'On: this screen is a section of the page. Off: it is a popup overlay, opened later by a button or script'
+    : 'Whether this screen is shown the moment the game starts - turn off for menus, pause overlays or popups opened later by a button or script';
+  fillPresetSelect();
+}
+function setMode(m) {
+  if (m !== 'game' && m !== 'website') return;
+  if (doc.target === m) return;
+  doc.target = m; applyMode(); renderProps(); persist();
+  toast(m === 'website' ? 'Website mode - screens become page sections (popups when hidden at start), with web sizes, link buttons and "Copy HTML page".'
+    : 'Game mode - the UI floats over the game; the HUD lets clicks through, buttons and popup screens catch them.');
+}
+document.querySelectorAll('#modeSwitch [data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 function genPlainCode() { const lines = genVoltLines(); return lines.length ? toPlainJs(lines).join('\n') + '\n' : ''; }
 $('#addBoxBtn').onclick = addBox;
 $('#addButtonBtn').onclick = addButton;
@@ -1627,7 +1722,12 @@ $('#props').innerHTML = '<div class="paneSection"><h3><span class="sectionIcon">
   + '<div class="paneSection"><h3><span class="sectionIcon">&#10022;</span>Presets<button type="button" id="btnSavePreset" class="sectionAction">+ Save look</button></h3><div class="presets" id="presetsBox"></div></div>'
   + '<div class="detail" id="detailBox"></div>';
 $('#btnSavePreset').onclick = saveSelectionAsPreset;
-fillPresetSelect(); renderScreenTabs(); renderAll();
+$('#btnCopyHtml').onclick = async () => {
+  const page = genHtmlPage(); if (!page) { toast('Add a box, button, shape, image or video first.', true); return; }
+  try { await navigator.clipboard.writeText(page); toast('Full HTML page copied - save it as index.html in your project folder (so Assets/... files load) and open it in a browser.'); }
+  catch (e) { toast('Could not copy automatically.', true); }
+};
+applyMode(); renderScreenTabs(); renderAll();
 commit(); // seed an initial undo baseline even before any project data arrives
 })();
 </script>
