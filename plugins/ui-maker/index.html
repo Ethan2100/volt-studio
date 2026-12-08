@@ -61,13 +61,22 @@ header b span{color:var(--accent)}
 .guide.guideV{top:0;bottom:0;border-left:1px dashed #ff6ec7}
 .guide.guideH{left:0;right:0;border-top:1px dashed #ff6ec7}
 .el video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-/* Holographic background presets - shown here too so the stage preview matches
-   the generated game; the same two rules are injected into the compiled game's
-   own <style> tag by genCode() (see volt-ui-holo-style). */
+/* Holographic / shader-style animated background presets - shown here too so
+   the stage preview matches the generated game; the same rules are injected
+   into the compiled game's own <style> tag by genCode() (see
+   volt-ui-holo-style, and SPECIAL_BG_CSS below). These are all pure-CSS
+   stand-ins for a real fragment shader (no canvas/WebGL involved) - good
+   enough for a flowing/animated fill without needing a GPU pipeline. */
 @keyframes voltHoloShimmer{0%{background-position:0% 50%}100%{background-position:200% 50%}}
 .volt-ui-holo-shimmer{background:linear-gradient(120deg,#ff6ec7,#ffd23f,#8bc5ff,#7cffcb,#ff6ec7);background-size:300% 300%;animation:voltHoloShimmer 3s linear infinite}
 @keyframes voltHoloGlitch{0%,92%,100%{transform:translate(0,0);filter:none}93%{transform:translate(-2px,1px);filter:hue-rotate(20deg)}95%{transform:translate(2px,-1px);filter:hue-rotate(-20deg)}97%{transform:translate(-1px,0);filter:hue-rotate(10deg)}}
 .volt-ui-holo-glitch{background:repeating-linear-gradient(0deg,rgba(0,255,255,.18) 0 2px,rgba(255,0,255,.12) 2px 4px,transparent 4px 6px),linear-gradient(135deg,rgba(0,255,255,.35),rgba(255,0,255,.35) 50%,rgba(0,255,255,.35));animation:voltHoloGlitch 2.6s steps(1) infinite}
+@keyframes voltShaderPlasma{0%{filter:hue-rotate(0deg)}100%{filter:hue-rotate(360deg)}}
+.volt-ui-shader-plasma{background:conic-gradient(from 0deg,#ff2e63 0deg,#08d9d6 90deg,#5b247a 180deg,#ffd23f 270deg,#ff2e63 360deg);animation:voltShaderPlasma 5s linear infinite}
+@keyframes voltShaderScan{0%{background-position:0 0,0 0}100%{background-position:0 8px,0 0}}
+.volt-ui-shader-scan{background:repeating-linear-gradient(0deg,rgba(0,0,0,.4) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a2e1f,#031510);animation:voltShaderScan .4s linear infinite}
+@keyframes voltShaderAurora{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.volt-ui-shader-aurora{background:linear-gradient(120deg,#0f2027,#2c5364,#00c9a7,#5b247a,#0f2027);background-size:400% 400%;animation:voltShaderAurora 8s ease-in-out infinite}
 /* Interactive/ambient animation presets - same rules as ANIM_CSS below (injected into
    the compiled game); shown here too so the stage preview matches. The editor always
    previews the looping version regardless of the chosen trigger, so you can see the
@@ -577,7 +586,7 @@ function renderStage() {
       const body = document.createElement('div'); body.textContent = el.text || ''; d.appendChild(body);
     } else if (el.kind === 'tracker' && (el.variant || 'text') === 'bar') {
       d.style.position = 'relative'; d.style.overflow = 'hidden';
-      d.style.background = bgValueFor(el);
+      if (!holoClass) d.style.background = bgValueFor(el);
       const bw = Math.max(0, Number(el.borderWidth) || 0);
       if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
       const pct = clamp(Number(el.trackerValue) || 0, 0, 100);
@@ -845,7 +854,7 @@ function renderLayers() {
 //  whole game, not just the screen they were captured on.
 // ---------------------------------------------------------------------
 function presetSwatchStyle(el) {
-  if (holoClassFor(el)) return ''; // holographic presets keep the default swatch color - a static swatch can't show the shimmer/glitch animation
+  if (holoClassFor(el)) return ''; // holographic/shader presets keep the default swatch color - a static swatch can't show the animated fill
   const bg = bgValueFor(el);
   return bg ? `background:${bg}` : (el.bg ? `background:${el.bg}` : '');
 }
@@ -994,6 +1003,9 @@ function renderProps() {
         <option value="gradient-radial"${bgStyle === 'gradient-radial' ? ' selected' : ''}>Gradient - radial</option>
         <option value="holo-shimmer"${bgStyle === 'holo-shimmer' ? ' selected' : ''}>Holographic - iridescent shimmer</option>
         <option value="holo-glitch"${bgStyle === 'holo-glitch' ? ' selected' : ''}>Holographic - sci-fi glitch</option>
+        <option value="shader-plasma"${bgStyle === 'shader-plasma' ? ' selected' : ''}>Shader - plasma swirl</option>
+        <option value="shader-scan"${bgStyle === 'shader-scan' ? ' selected' : ''}>Shader - CRT scanlines</option>
+        <option value="shader-aurora"${bgStyle === 'shader-aurora' ? ' selected' : ''}>Shader - aurora wave</option>
       </select></div>`;
     if (bgStyle === 'gradient-linear' || bgStyle === 'gradient-radial') {
       h += `<div class="field"><label>Gradient - second colour</label><div class="swatch"><input type="color" data-f="bg2Swatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg2 || '') ? els[0].bg2 : '#ffffff'}"><input type="text" data-f="bg2" value="${esc(els[0].bg2 || '')}" placeholder="#ffffff"></div></div>`;
@@ -1256,10 +1268,25 @@ $('#btnWide').onclick = () => { wide = !wide; toHost('wide', { on: wide }); $('#
 function cssVal(s, fallback) { const v = String(s || '').replace(/["'<>]/g, '').trim(); return v || fallback; }
 function isMediaKind(k) { return k === 'image' || k === 'video'; }
 function mediaVar(el) { return (el.kind === 'video' ? 'ui_vid_' : 'ui_img_') + el.id; }
-function holoClassFor(el) { return el.bgStyle === 'holo-shimmer' ? 'volt-ui-holo-shimmer' : el.bgStyle === 'holo-glitch' ? 'volt-ui-holo-glitch' : ''; }
-// Same two rules as the panel's own <style> (see the CSS at the top of this file) -
-// injected once into the compiled game so a holographic background renders there too.
-const HOLO_CSS = "@keyframes voltHoloShimmer{0%{background-position:0% 50%}100%{background-position:200% 50%}}.volt-ui-holo-shimmer{background:linear-gradient(120deg,#ff6ec7,#ffd23f,#8bc5ff,#7cffcb,#ff6ec7);background-size:300% 300%;animation:voltHoloShimmer 3s linear infinite}@keyframes voltHoloGlitch{0%,92%,100%{transform:translate(0,0);filter:none}93%{transform:translate(-2px,1px);filter:hue-rotate(20deg)}95%{transform:translate(2px,-1px);filter:hue-rotate(-20deg)}97%{transform:translate(-1px,0);filter:hue-rotate(10deg)}}.volt-ui-holo-glitch{background:repeating-linear-gradient(0deg,rgba(0,255,255,.18) 0 2px,rgba(255,0,255,.12) 2px 4px,transparent 4px 6px),linear-gradient(135deg,rgba(0,255,255,.35),rgba(255,0,255,.35) 50%,rgba(0,255,255,.35));animation:voltHoloGlitch 2.6s steps(1) infinite}";
+// Returns the CSS class for any of the holographic or shader-style animated
+// background presets, or '' for a plain solid/gradient fill. Despite the
+// name (kept for the smaller diff against the original holo-only code), this
+// now covers the shader-style presets too - both families work the same way
+// (a CSS class drives the whole fill+animation, so callers skip setting an
+// inline background when one of these is active).
+function holoClassFor(el) {
+  switch (el.bgStyle) {
+    case 'holo-shimmer': return 'volt-ui-holo-shimmer';
+    case 'holo-glitch': return 'volt-ui-holo-glitch';
+    case 'shader-plasma': return 'volt-ui-shader-plasma';
+    case 'shader-scan': return 'volt-ui-shader-scan';
+    case 'shader-aurora': return 'volt-ui-shader-aurora';
+    default: return '';
+  }
+}
+// Same rules as the panel's own <style> (see the CSS at the top of this file) -
+// injected once into the compiled game so these animated backgrounds render there too.
+const SPECIAL_BG_CSS = "@keyframes voltHoloShimmer{0%{background-position:0% 50%}100%{background-position:200% 50%}}.volt-ui-holo-shimmer{background:linear-gradient(120deg,#ff6ec7,#ffd23f,#8bc5ff,#7cffcb,#ff6ec7);background-size:300% 300%;animation:voltHoloShimmer 3s linear infinite}@keyframes voltHoloGlitch{0%,92%,100%{transform:translate(0,0);filter:none}93%{transform:translate(-2px,1px);filter:hue-rotate(20deg)}95%{transform:translate(2px,-1px);filter:hue-rotate(-20deg)}97%{transform:translate(-1px,0);filter:hue-rotate(10deg)}}.volt-ui-holo-glitch{background:repeating-linear-gradient(0deg,rgba(0,255,255,.18) 0 2px,rgba(255,0,255,.12) 2px 4px,transparent 4px 6px),linear-gradient(135deg,rgba(0,255,255,.35),rgba(255,0,255,.35) 50%,rgba(0,255,255,.35));animation:voltHoloGlitch 2.6s steps(1) infinite}@keyframes voltShaderPlasma{0%{filter:hue-rotate(0deg)}100%{filter:hue-rotate(360deg)}}.volt-ui-shader-plasma{background:conic-gradient(from 0deg,#ff2e63 0deg,#08d9d6 90deg,#5b247a 180deg,#ffd23f 270deg,#ff2e63 360deg);animation:voltShaderPlasma 5s linear infinite}@keyframes voltShaderScan{0%{background-position:0 0,0 0}100%{background-position:0 8px,0 0}}.volt-ui-shader-scan{background:repeating-linear-gradient(0deg,rgba(0,0,0,.4) 0 1px,transparent 1px 4px),linear-gradient(180deg,#0a2e1f,#031510);animation:voltShaderScan .4s linear infinite}@keyframes voltShaderAurora{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}.volt-ui-shader-aurora{background:linear-gradient(120deg,#0f2027,#2c5364,#00c9a7,#5b247a,#0f2027);background-size:400% 400%;animation:voltShaderAurora 8s ease-in-out infinite}";
 // Four decorative/interactive animation presets ("float", "pulse", "steam", "pour" -
 // the last being a generic coffee-pour-style fill, usable for anything that fills up).
 // Each has three variants: ".volt-anim-loop" (plays forever, for "automatically" triggers),
@@ -1408,7 +1435,7 @@ function genVoltLines() {
   for (const s of doc.screens) for (const el of s.elements) if (isMediaKind(el.kind) && !el.src) skipped.push(el.name || `a ${el.kind}`);
   if (skipped.length) lines.push(`// Not included yet (not saved to this project's Assets): ${skipped.join(', ')} - open or save this game in a project folder, replace it once to save it, then generate again.`);
   lines.push('');
-  if (anyHolo) lines.push(`# (() => { if (!document.getElementById('volt-ui-holo-style')) { const st = document.createElement('style'); st.id = 'volt-ui-holo-style'; st.textContent = ${jstr(HOLO_CSS)}; document.head.appendChild(st); } })();`);
+  if (anyHolo) lines.push(`# (() => { if (!document.getElementById('volt-ui-holo-style')) { const st = document.createElement('style'); st.id = 'volt-ui-holo-style'; st.textContent = ${jstr(SPECIAL_BG_CSS)}; document.head.appendChild(st); } })();`);
   if (anyAnim) lines.push(`# (() => { if (!document.getElementById('volt-ui-anim-style')) { const st = document.createElement('style'); st.id = 'volt-ui-anim-style'; st.textContent = ${jstr(ANIM_CSS)}; document.head.appendChild(st); } })();`);
   if (multi) {
     lines.push('# window.__voltUiNameToId = window.__voltUiNameToId || {};');
