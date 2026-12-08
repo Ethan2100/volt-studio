@@ -1570,6 +1570,82 @@ These four are for backend/data work rather than games or boards:
 
 `readFile`, `writeFile` and `envVar` only work when a `#js` program is actually run with Node (`node program.js`) - a web browser has no filesystem or environment variables, so they don't work in `#html` pages. `fetchText` works in both, since both Node and browsers can fetch a URL.
 
+### Backend servers and a database
+
+A `#js` program can also be a small backend: it answers HTTP requests and talks to a database, so a separate `#html` (or `#website`, from UI Maker) frontend can call it with `fetchText`. This is two Volt programs working together - one compiled with `#html` for the page people see, one with `#js` for the server it talks to.
+
+```volt
+#js
+
+let db = dbOpen("app.sqlite")
+dbRun(db, "CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY, title TEXT)", [])
+
+when request "GET /todos" {
+  let rows = dbQuery(db, "SELECT id, title FROM todos", [])
+  respondJson(rows)
+}
+
+when request "POST /todos" {
+  let title = jsonGet(requestBody(), "title")
+  dbRun(db, "INSERT INTO todos (title) VALUES (?)", [title])
+  respondStatus(201)
+  respondText("created")
+}
+
+when request "GET /hello/:name" {
+  respondText("Hello, " + requestParam("name") + "!")
+}
+
+serve(3000)
+```
+
+Run it with `node todos.js` (after compiling), then it answers at `http://localhost:3000`.
+
+**Routes**
+
+| You write | What it does |
+|---|---|
+| `when request "GET /path" { }` | Runs the block when that method and path are requested. Method is `GET`, `POST`, `PUT`, `PATCH` or `DELETE` |
+| `when request "GET /todos/:id" { }` | A `:name` segment matches anything and is read back with `requestParam("id")` |
+| `serve(port)` | Starts listening. Call it once, usually last, after every `when request` |
+
+Inside a `when request` block:
+
+| Function | What it does |
+|---|---|
+| `requestMethod()` | The method of the request being handled, e.g. `"GET"` |
+| `requestPath()` | Its path, e.g. `"/todos/12"` |
+| `requestBody()` | The raw request body as text (parse it with `jsonGet` if it's JSON) |
+| `requestQuery(name)` | A `?name=value` query value, or `""` |
+| `requestParam(name)` | A `:name` path value, or `""` |
+| `respondJson(value)` | Answers with `value` as JSON. A number, piece of text, `true`/`false` or list is encoded for you; JSON text you already have (from `dbQuery` or `jsonEncode`) is sent through as-is, not double-encoded |
+| `respondText(text)` | Answers with plain text |
+| `respondStatus(code)` | Sets the status code (default `200`) for the next `respond*` call |
+
+If a block finishes without calling a `respond*` function, the request gets an empty `200`. If it throws, the visitor gets a `500` and the error is printed on the server's own console.
+
+**JSON** (works in `#js` and `#html`, for reading a request body or a server's reply):
+
+| Function | What it does | Example |
+|---|---|---|
+| `jsonEncode(value)` | A number, piece of text, `true`/`false` or list, as JSON text | `jsonEncode(["a", "b"])` → `'["a","b"]'` |
+| `jsonGet(json, key)` | A field's value as text, `""` if missing | `jsonGet(body, "title")` |
+| `jsonGetList(json, key)` | An array field as a list of text | `jsonGetList(body, "tags")` |
+| `jsonAt(jsonArray, index)` | One element of a JSON array, as its own JSON text | `jsonGet(jsonAt(rows, 0), "title")` |
+| `jsonLength(jsonArray)` | How many elements are in a JSON array | `jsonLength(rows)` |
+
+There's no object/dictionary type in Volt itself, so a JSON object stays as text and you read fields out of it with `jsonGet`/`jsonGetList`; a JSON array of objects is read one row at a time with `jsonAt` + `jsonGet`.
+
+**Database** (`#js`, run with Node):
+
+| Function | What it does |
+|---|---|
+| `dbOpen(pathOrUrl)` | Opens a database and returns a handle. A plain path (`"app.sqlite"`) opens a SQLite file - nothing to install, using Node's own built-in SQLite support (Node 22.5+). A `postgres://user:pass@host/db` string connects to Postgres instead - run `npm install pg` first |
+| `dbRun(db, sql, params)` | Runs SQL that doesn't return rows (`INSERT`/`UPDATE`/`DELETE`/`CREATE TABLE`). `params` is always a list, `[]` if there are none |
+| `dbQuery(db, sql, params)` | Runs a `SELECT` and returns the matching rows as JSON text - read them with `jsonAt`/`jsonGet`, or send them straight back with `respondJson` |
+
+Write placeholders the way the database you opened expects: `?` for SQLite, `$1`, `$2`, ... for Postgres - `dbOpen` doesn't rewrite your SQL, so the same query text won't work unchanged against both.
+
 ## Raw code
 
 When Volt doesn't have a feature yet, you can write lines in the output language directly. Volt copies them into the output without changing them.

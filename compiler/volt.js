@@ -25,7 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const VERSION = '3.7.0';
+const VERSION = '3.8.0';
 
 // Errors that are the Volt programmer's fault (not a bug in the compiler)
 class VoltError extends Error {
@@ -493,6 +493,20 @@ function parse(tokens) {
           const key = next().value;
           expect('pressed', "'pressed'");
           return { kind: 'WhenKey', key, body: block(), line };
+        }
+        // when request "GET /todos/:id" { ... }      (#js backend, run with Node)
+        if (peek().type === 'ident' && peek().value === 'request' && peek(1).type === 'string') {
+          next();
+          const raw = next().value;
+          const m = /^([A-Za-z]+)\s+(\/\S*)$/.exec(raw.trim());
+          if (!m) {
+            throw new VoltError(`'when request' needs a method and a path, like "GET /todos" or "POST /todos/:id" - got "${raw}"`, line);
+          }
+          const method = m[1].toUpperCase();
+          if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+            throw new VoltError(`'${m[1]}' isn't a request method 'when request' understands - use GET, POST, PUT, PATCH or DELETE`, line);
+          }
+          return { kind: 'WhenRequest', method, path: m[2], body: block(), line };
         }
         const pin = expect('ident', 'a pin name').value;
         expect('pressed', "'pressed'");
@@ -1219,6 +1233,29 @@ const BUILTINS = {
   writeFile: 2,  // writeFile(path, text) -> saves text to a file, true if it worked
   envVar: 1,     // envVar(name) -> an environment variable's value, or "" if it isn't set
   fetchText: 1,  // fetchText(url) -> downloads a URL and returns its text
+  // a small backend server (#js, run with Node): 'when request "GET /path" { }' registers a
+  // route, serve(port) starts listening. Inside a route: requestMethod/requestPath/requestBody,
+  // requestQuery(name)/requestParam(name), respondJson(v)/respondText(v)/respondStatus(code)
+  serve: 1,            // serve(port) -> starts the backend server on that port
+  requestMethod: 0,    // requestMethod() -> "GET", "POST", ...
+  requestPath: 0,      // requestPath() -> the request's path, e.g. "/todos/12"
+  requestBody: 0,      // requestBody() -> the raw request body as text
+  requestQuery: 1,     // requestQuery(name) -> a ?name=value query value, or ""
+  requestParam: 1,     // requestParam(name) -> a :name path value, or ""
+  respondJson: 1,      // respondJson(value) -> answers the request with value as JSON
+  respondText: 1,      // respondText(text) -> answers the request with plain text
+  respondStatus: 1,    // respondStatus(code) -> sets the status code for the next respond*
+  // JSON, for talking to a backend or reading its replies (#js and #html)
+  jsonEncode: 1,       // jsonEncode(value) -> a number, piece of text or list, as JSON text
+  jsonGet: 2,          // jsonGet(json, key) -> a field's value as text, "" if missing
+  jsonGetList: 2,      // jsonGetList(json, key) -> an array field as a list of text
+  jsonAt: 2,           // jsonAt(jsonArray, index) -> one element of a JSON array, as JSON text
+  jsonLength: 1,       // jsonLength(jsonArray) -> how many elements are in a JSON array
+  // a database, for a #js backend: dbOpen a SQLite file path or a postgres:// connection
+  // string (needs "npm install pg" for Postgres); params is always a list, even an empty one
+  dbOpen: 1,           // dbOpen(pathOrUrl) -> a database handle
+  dbRun: 3,            // dbRun(db, sql, params) -> runs a statement that doesn't return rows
+  dbQuery: 3,          // dbQuery(db, sql, params) -> runs a SELECT, returns rows as JSON text
   clock: 0,      // clock() -> the time now as text, like "14:05"   (#js and #html)
   secondsUntil: 1, // secondsUntil("2027-01-16 18:00") -> whole seconds until then (0 once it's passed)
   currentPage: 0,  // currentPage() -> the name of the page being shown (#html websites)
@@ -1339,6 +1376,96 @@ const JS_HELPERS = {
   div: ['function __div(a, b) { return (Number.isInteger(a) && Number.isInteger(b)) ? Math.trunc(a / b) : a / b; }'],
   fs: ["const __fs = require('fs');"],
   writeFile: ['function __writeFile(p, s) { try { __fs.writeFileSync(p, String(s)); return true; } catch (e) { return false; } }'],
+  // a small backend server: 'when request' registers a route here, serve(port) starts
+  // listening. AsyncLocalStorage keeps each request's own method/body/params/response
+  // straight even while several requests are in flight (one awaiting a db query, say) -
+  // a plain shared variable would mix them up.
+  server: [
+    "const __http = require('http');",
+    'const __routes = [];',
+    "function __addRoute(method, pattern, handler) { const names = []; const re = new RegExp('^' + pattern.replace(/:[^/]+/g, (m) => { names.push(m.slice(1)); return '([^/]+)'; }) + '$'); __routes.push({ method, re, names, handler }); }",
+    "const __reqStore = new (require('async_hooks').AsyncLocalStorage)();",
+    'function __reqCtx() { return __reqStore.getStore() || {}; }',
+    'function __serve(port) {',
+    '  __http.createServer((req, res) => {',
+    "    let body = '';",
+    "    req.on('data', (c) => { body += c; });",
+    "    req.on('end', () => {",
+    "      const u = new URL(req.url, 'http://x');",
+    '      let hit = null;',
+    '      for (const r of __routes) {',
+    '        if (r.method !== req.method) continue;',
+    '        const m = r.re.exec(u.pathname);',
+    '        if (m) { const params = {}; r.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); }); hit = { handler: r.handler, params }; break; }',
+    '      }',
+    '      const ctx = { req, res, body, url: u, params: hit ? hit.params : {}, status: 200, sent: false };',
+    '      __reqStore.run(ctx, async () => {',
+    "        if (!hit) { res.statusCode = 404; res.end('Not found'); return; }",
+    '        try { await hit.handler(); if (!ctx.sent) { res.statusCode = ctx.status; res.end(); } }',
+    "        catch (e) { console.error(e); if (!ctx.sent) { res.statusCode = 500; res.end('Server error'); } }",
+    '      });',
+    '    });',
+    "  }).listen(Number(port), () => console.log('Listening on port ' + port));",
+    '  return true;',
+    '}',
+    "function __requestMethod() { return __reqCtx().req ? __reqCtx().req.method : ''; }",
+    "function __requestPath() { const c = __reqCtx(); return c.url ? c.url.pathname : ''; }",
+    "function __requestBody() { return __reqCtx().body || ''; }",
+    "function __requestQuery(n) { const c = __reqCtx(); return c.url ? (c.url.searchParams.get(String(n)) || '') : ''; }",
+    "function __requestParam(n) { const c = __reqCtx(); return (c.params && c.params[String(n)]) || ''; }",
+    // dbQuery/jsonEncode already hand back JSON text, so sending that text straight through
+    // (rather than JSON.stringify-ing it again into an escaped string) is what people expect
+    // from respondJson(rows) - a plain Volt list/number/bool still gets encoded as usual.
+    "function __respondJsonBody(v) { if (typeof v !== 'string') return JSON.stringify(v); const s = v.trim(); if (!s) return JSON.stringify(v); try { JSON.parse(s); return s; } catch (e) { return JSON.stringify(v); } }",
+    "function __respondJson(v) { const c = __reqCtx(); if (!c.res || c.sent) return 0; c.sent = true; c.res.statusCode = c.status; c.res.setHeader('Content-Type', 'application/json'); c.res.end(__respondJsonBody(v)); return 1; }",
+    "function __respondText(t) { const c = __reqCtx(); if (!c.res || c.sent) return 0; c.sent = true; c.res.statusCode = c.status; c.res.setHeader('Content-Type', 'text/plain'); c.res.end(String(t)); return 1; }",
+    'function __respondStatus(n) { const c = __reqCtx(); if (c) c.status = Number(n) || 200; return 1; }',
+  ],
+  // JSON helpers: everything comes back as text, so jsonGet/jsonAt return plain text (or
+  // the JSON text of a nested object/array) rather than inventing a Volt object type.
+  jsonHelpers: [
+    'function __jsonParseSafe(s) { try { return JSON.parse(String(s)); } catch (e) { return null; } }',
+    "function __jsonGet(s, k) { const v = __jsonParseSafe(s); if (v == null || typeof v !== 'object') return ''; const x = v[String(k)]; return x == null ? '' : (typeof x === 'object' ? JSON.stringify(x) : String(x)); }",
+    "function __jsonGetList(s, k) { const v = __jsonParseSafe(s); const x = v && typeof v === 'object' ? v[String(k)] : null; return Array.isArray(x) ? x.map((it) => (it == null ? '' : (typeof it === 'object' ? JSON.stringify(it) : String(it)))) : []; }",
+    "function __jsonAt(s, i) { const v = __jsonParseSafe(s); const x = Array.isArray(v) ? v[Number(i)] : undefined; return x == null ? '' : (typeof x === 'object' ? JSON.stringify(x) : String(x)); }",
+    'function __jsonLength(s) { const v = __jsonParseSafe(s); return Array.isArray(v) ? v.length : 0; }',
+  ],
+  // a database: dbOpen picks SQLite (a plain file, Node 22.5+'s built-in node:sqlite, no
+  // install needed) or Postgres (a postgres:// string - needs "npm install pg") by looking
+  // at what was passed in. SQLite is synchronous under the hood but still wrapped in an
+  // async function, so dbRun/dbQuery always need 'await', whichever database is behind them.
+  db: [
+    'const __dbHandles = [];',
+    'function __dbOpen(target) {',
+    '  const t = String(target);',
+    '  if (/^postgres(ql)?:\\/\\//.test(t)) {',
+    "    const { Client } = require('pg');",
+    '    const client = new Client({ connectionString: t });',
+    '    const ready = client.connect();',
+    "    __dbHandles.push({ kind: 'pg', client, ready });",
+    '  } else {',
+    '    let DatabaseSync;',
+    "    try { ({ DatabaseSync } = require('node:sqlite')); }",
+    "    catch (e) { throw new Error('dbOpen needs Node 22.5 or newer for its built-in SQLite support (node:sqlite) - upgrade Node, or use a postgres:// connection string instead.'); }",
+    "    __dbHandles.push({ kind: 'sqlite', db: new DatabaseSync(t) });",
+    '  }',
+    '  return __dbHandles.length - 1;',
+    '}',
+    'async function __dbRun(h, sql, params) {',
+    '  const d = __dbHandles[h]; if (!d) return false;',
+    '  try {',
+    "    if (d.kind === 'pg') { await d.ready; await d.client.query(String(sql), params || []); return true; }",
+    '    d.db.prepare(String(sql)).run(...(params || [])); return true;',
+    '  } catch (e) { console.error(e); return false; }',
+    '}',
+    'async function __dbQuery(h, sql, params) {',
+    "  const d = __dbHandles[h]; if (!d) return '[]';",
+    '  try {',
+    "    if (d.kind === 'pg') { await d.ready; const r = await d.client.query(String(sql), params || []); return JSON.stringify(r.rows); }",
+    '    return JSON.stringify(d.db.prepare(String(sql)).all(...(params || [])));',
+    "  } catch (e) { console.error(e); return '[]'; }",
+    '}',
+  ],
 };
 
 // Website pieces (#html): pages, menu, fields, choices, popups, cards. Colours
@@ -2422,8 +2549,8 @@ function generate(ast, target = 'cpp', options = {}) {
       case 'Member': return floatFields.has(e.field) ? 'float' : 'any';
       case 'StructLit': return 'any';
       case 'Call':
-        if (['text', 'upper', 'lower', 'trim', 'clock', 'currentPage', 'part', 'join', 'readFile', 'envVar', 'fetchText'].includes(e.name)) return 'text';
-        if (e.name === 'split') return 'list';
+        if (['text', 'upper', 'lower', 'trim', 'clock', 'currentPage', 'part', 'join', 'readFile', 'envVar', 'fetchText', 'requestMethod', 'requestPath', 'requestBody', 'requestQuery', 'requestParam', 'jsonEncode', 'jsonGet', 'jsonAt', 'dbQuery'].includes(e.name)) return 'text';
+        if (e.name === 'split' || e.name === 'jsonGetList') return 'list';
         if (['sin', 'cos'].includes(e.name)) return 'float';
         if (e.name === 'saved') return e.args[1] && e.args[1].kind === 'List' ? 'list' : 'any';
         if (BUILTINS[e.name] !== undefined) return 'num';
@@ -3052,6 +3179,76 @@ function generate(ast, target = 'cpp', options = {}) {
         case 'fetchText':
           jsOnly("'fetchText'", e.line);
           return { code: `(await (await fetch(${a})).text())`, type: 'text' };
+        // a small backend server (#js, run with Node) - see 'when request' above
+        case 'serve':
+          nodeOnly("'serve'", e.line);
+          help('server');
+          return { code: `__serve(${a})`, type: 'num' };
+        case 'requestMethod':
+          nodeOnly("'requestMethod'", e.line);
+          help('server');
+          return { code: '__requestMethod()', type: 'text' };
+        case 'requestPath':
+          nodeOnly("'requestPath'", e.line);
+          help('server');
+          return { code: '__requestPath()', type: 'text' };
+        case 'requestBody':
+          nodeOnly("'requestBody'", e.line);
+          help('server');
+          return { code: '__requestBody()', type: 'text' };
+        case 'requestQuery':
+          nodeOnly("'requestQuery'", e.line);
+          help('server');
+          return { code: `__requestQuery(${a})`, type: 'text' };
+        case 'requestParam':
+          nodeOnly("'requestParam'", e.line);
+          help('server');
+          return { code: `__requestParam(${a})`, type: 'text' };
+        case 'respondJson':
+          nodeOnly("'respondJson'", e.line);
+          help('server');
+          return { code: `__respondJson(${a})`, type: 'num' };
+        case 'respondText':
+          nodeOnly("'respondText'", e.line);
+          help('server');
+          return { code: `__respondText(${a})`, type: 'num' };
+        case 'respondStatus':
+          nodeOnly("'respondStatus'", e.line);
+          help('server');
+          return { code: `__respondStatus(${a})`, type: 'num' };
+        // JSON (#js and #html) - for talking to a backend, or reading a database row
+        case 'jsonEncode':
+          jsOnly("'jsonEncode'", e.line);
+          return { code: `JSON.stringify(${a})`, type: 'text' };
+        case 'jsonGet':
+          jsOnly("'jsonGet'", e.line);
+          help('jsonHelpers');
+          return { code: `__jsonGet(${a}, ${b})`, type: 'text' };
+        case 'jsonGetList':
+          jsOnly("'jsonGetList'", e.line);
+          help('jsonHelpers');
+          return { code: `__jsonGetList(${a}, ${b})`, type: 'list' };
+        case 'jsonAt':
+          jsOnly("'jsonAt'", e.line);
+          help('jsonHelpers');
+          return { code: `__jsonAt(${a}, ${b})`, type: 'text' };
+        case 'jsonLength':
+          jsOnly("'jsonLength'", e.line);
+          help('jsonHelpers');
+          return { code: `__jsonLength(${a})`, type: 'num' };
+        // a database for a #js backend - see dbOpen/dbRun/dbQuery above
+        case 'dbOpen':
+          nodeOnly("'dbOpen'", e.line);
+          help('db');
+          return { code: `__dbOpen(${a})`, type: 'num' };
+        case 'dbRun':
+          nodeOnly("'dbRun'", e.line);
+          help('db');
+          return { code: `(await __dbRun(${a}, ${b}, ${x}))`, type: 'bool' };
+        case 'dbQuery':
+          nodeOnly("'dbQuery'", e.line);
+          help('db');
+          return { code: `(await __dbQuery(${a}, ${b}, ${x}))`, type: 'text' };
       }
     }
 
@@ -3410,6 +3607,22 @@ function generate(ast, target = 'cpp', options = {}) {
         const body = genBlock(s.body, depth + 1);
         loopDepth = saved;
         return [`${p}__onKey(${strLit(s.key)}, async () => {`, ...body, `${p}});`];
+      }
+
+      // when request "GET /todos/:id" { ... }      (#js backend, run with Node)
+      // registers a route; call serve(port) once (usually last) to start listening.
+      // Inside the block: requestMethod()/requestPath()/requestBody(), requestQuery(name)/
+      // requestParam(name) for ?query= and :path params, and respondJson(v)/respondText(v)/
+      // respondStatus(code) to answer - the response is sent automatically if the block
+      // finishes without responding (an empty 200), or a 500 if it throws.
+      case 'WhenRequest': {
+        nodeOnly("'when request'", s.line);
+        help('server');
+        const saved = loopDepth;
+        loopDepth = 0;
+        const body = genBlock(s.body, depth + 1);
+        loopDepth = saved;
+        return [`${p}__addRoute(${strLit(s.method)}, ${strLit(s.path)}, async () => {`, ...body, `${p}});`];
       }
 
       // ---- website building (#html) ----
