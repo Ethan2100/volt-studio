@@ -1,45 +1,59 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Volt UI Maker</title>
 <style>
-:root{color-scheme:dark;--bg:#10141d;--panel:#171d28;--panel2:#202938;--line:#303b4d;--text:#e4eaf4;--muted:#93a1b5;--accent:#ffd23f;--accent2:#8bc5ff;--danger:#ff687a}
+:root{color-scheme:dark;--bg:#0b0e15;--panel:#141a26;--panel2:#1b2330;--panel3:#212b3c;--line:#2a3344;--line2:#3c4a63;--text:#e7ecf6;--muted:#8695ab;--accent:#ffd23f;--accent2:#7db8ff;--danger:#ff6b7d;--radius:8px;--radius-sm:5px;--shadow-sm:0 1px 2px rgba(0,0,0,.4);--shadow-md:0 8px 24px rgba(0,0,0,.4)}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
 button,input,select,textarea{font:inherit;color:inherit}
-button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-button:hover{border-color:var(--accent2)}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px 10px;cursor:pointer;transition:border-color .12s,background .12s,transform .08s,box-shadow .12s}
+button:hover{border-color:var(--line2);background:var(--panel3)}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:2px solid var(--accent2);outline-offset:1px}
 button:disabled{opacity:.35;cursor:default}
-button:disabled:hover{border-color:var(--line)}
-button.primary{background:var(--accent);border-color:var(--accent);color:#1b1600;font-weight:600}
-button.primary:hover{background:#ffdc66}
+button:disabled:hover{border-color:var(--line);background:var(--panel2);transform:none}
+button.primary{background:var(--accent);border-color:var(--accent);color:#1b1600;font-weight:600;box-shadow:var(--shadow-sm)}
+button.primary:hover{background:#ffdc66;border-color:#ffdc66;box-shadow:0 2px 10px rgba(255,210,63,.35)}
 button.danger{background:#3a1d24;border-color:var(--danger);color:#ffb3bf}
+button.danger:hover{background:#4a232b}
 button.on{background:#3a3417;border-color:var(--accent);color:var(--accent)}
-input,select,textarea{background:#0c0f17;border:1px solid var(--line);border-radius:5px;padding:5px 7px;width:100%;user-select:text}
+input,select,textarea{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-sm);padding:5px 7px;width:100%;user-select:text;transition:border-color .12s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent2);box-shadow:0 0 0 2px rgba(125,184,255,.18)}
+input[type=color]{cursor:pointer}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:6px;border:2px solid var(--panel)}
+::-webkit-scrollbar-thumb:hover{background:#4c5c78}
 #app{display:flex;flex-direction:column;height:100%}
-header{background:var(--panel);border-bottom:1px solid var(--line);padding:8px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-header b{font-size:14px;white-space:nowrap}
+header{background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 1px 0 rgba(0,0,0,.25);padding:8px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative;z-index:2}
+header b{font-size:14px;white-space:nowrap;letter-spacing:.02em}
 header b span{color:var(--accent)}
 .toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1}
+.toolGroup{display:flex;align-items:center;gap:3px;background:var(--panel2);border:1px solid var(--line);border-radius:calc(var(--radius-sm) + 3px);padding:3px}
+.toolGroup button{border-color:transparent;background:transparent;box-shadow:none}
+.toolGroup button:hover{background:var(--panel3);border-color:var(--line2)}
+.toolGroup button.primary{background:var(--accent);border-color:var(--accent)}
+.toolGroup button.on{background:#3a3417;border-color:var(--accent)}
 .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
 .toolbar label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:11.5px;white-space:nowrap}
 .toolbar select{width:auto}
 .toolbar input[type=checkbox]{width:auto}
 .spacer{flex:1}
-.screens{display:flex;align-items:center;gap:5px;padding:6px 12px;background:#121722;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
-.screenTab{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;white-space:nowrap;font-size:12px;color:var(--muted)}
-.screenTab:hover{border-color:var(--accent2)}
-.screenTab.on{background:#2a2414;border-color:var(--accent);color:var(--accent)}
+.screens{display:flex;align-items:center;gap:4px;padding:7px 12px;background:#0e131d;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
+.screenTab{display:flex;align-items:center;gap:6px;padding:5px 10px 6px;border-radius:var(--radius-sm) var(--radius-sm) 0 0;background:transparent;border:1px solid transparent;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;font-size:12px;color:var(--muted);transition:color .12s,background .12s}
+.screenTab:hover{color:var(--text);background:rgba(255,255,255,.03)}
+.screenTab.on{background:var(--panel2);border-color:var(--line);border-bottom-color:var(--accent);color:var(--accent)}
 .screenTab .dot{opacity:.7;font-size:10px}
 .screenTab input{width:100px;padding:2px 5px;font-size:12px}
 .screenTab .x{opacity:.45;padding:0 2px;border-radius:3px}
 .screenTab .x:hover{opacity:1;color:var(--danger)}
-#btnAddScreen{font-size:12px;padding:4px 9px;flex:none}
+#btnAddScreen{font-size:12px;padding:4px 10px;flex:none;border-radius:999px}
 .body{flex:1;display:flex;min-height:0}
 .stageWrap{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;background:#05070c;background-image:radial-gradient(#1b2436 1px,transparent 1px);background-size:18px 18px;position:relative}
 #stageHolder{flex:none}
-#stage{position:relative;background:#0c1018;box-shadow:0 0 0 1px #2c3344,0 20px 60px rgba(0,0,0,.5);overflow:hidden;cursor:crosshair;transform-origin:top left}
+#stage{position:relative;background:#0c1018;box-shadow:0 0 0 1px #2c3344,0 24px 64px rgba(0,0,0,.55);border-radius:3px;overflow:hidden;cursor:crosshair;transform-origin:top left}
 .el{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;cursor:move;word-break:break-word;font-size:16px}
-.el.sel{outline:2px solid var(--accent2);outline-offset:0}
-.el .handle{position:absolute;right:-5px;bottom:-5px;width:11px;height:11px;background:var(--accent2);border:2px solid #0c1018;border-radius:3px;cursor:nwse-resize}
+.el.sel{outline:2px solid var(--accent2);outline-offset:0;box-shadow:0 0 0 1px rgba(125,184,255,.35)}
+.el .handle{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--accent2);border:2px solid #0c1018;border-radius:4px;cursor:nwse-resize;box-shadow:var(--shadow-sm)}
 .el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .el .ph{color:var(--muted);font-size:11px;pointer-events:none}
 #marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
@@ -77,57 +91,63 @@ header b span{color:var(--accent)}
 .volt-anim-pour.volt-anim-loop::before{animation:voltAnimPourLoop 2.6s ease-in-out infinite}
 .volt-anim-pour:hover::before{animation:voltAnimPourLoop 2.6s ease-in-out infinite}
 aside{width:290px;background:var(--panel);border-left:1px solid var(--line);overflow:auto;flex:none;display:flex;flex-direction:column}
-aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--panel2);border-bottom:1px solid var(--line)}
+aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);background:var(--panel2);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px}
+.sectionIcon{color:var(--accent2);font-size:11px;opacity:.9}
+.sectionAction{margin-left:auto;font-size:10.5px;letter-spacing:0;text-transform:none;padding:3px 8px;color:var(--text)}
+.paneSection{flex:none;display:flex;flex-direction:column}
 .layers{flex:none;max-height:28%;overflow:auto;border-bottom:1px solid var(--line)}
-.layerRow{display:flex;align-items:center;gap:6px;padding:5px 10px;cursor:pointer;border-bottom:1px solid #1b2130}
-.layerRow:hover{background:#1b2232}
-.layerRow.sel{background:#232c1b;color:var(--accent)}
+.layerRow{display:flex;align-items:center;gap:6px;padding:6px 10px;cursor:pointer;border-bottom:1px solid #1a2130}
+.layerRow:hover{background:#1a2232}
+.layerRow.sel{background:rgba(255,210,63,.1);color:var(--accent)}
 .licon{width:14px;text-align:center;color:var(--muted);flex:none}
 .lname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .ltiny{padding:1px 5px;font-size:10px;border-radius:4px;flex:none}
-.presets{flex:none;max-height:22%;overflow:auto;border-bottom:1px solid var(--line)}
-.presetSave{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-bottom:1px solid #1b2130}
-.presetSave button{font-size:11px;padding:4px 8px}
-.presetRow{display:flex;align-items:center;gap:7px;padding:5px 10px;cursor:pointer;border-bottom:1px solid #1b2130}
-.presetRow:hover{background:#1b2232}
-.pswatch{width:16px;height:16px;border-radius:4px;flex:none;border:1px solid var(--line);background:#8bc5ff}
+.presets{flex:none;max-height:22%;overflow:auto}
+.presetRow{display:flex;align-items:center;gap:7px;padding:6px 10px;cursor:pointer;border-bottom:1px solid #1a2130}
+.presetRow:hover{background:#1a2232}
+.pswatch{width:16px;height:16px;border-radius:4px;flex:none;border:1px solid var(--line);background:#7db8ff}
 .pname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .pname input{padding:2px 5px;font-size:12px}
-.detail{flex:1;overflow:auto}
-.field{padding:7px 12px}
-.field label{display:block;color:var(--muted);font-size:11px;margin-bottom:3px}
+.detail{flex:1;overflow:auto;border-top:1px solid var(--line)}
+.field{padding:8px 12px}
+.field label{display:block;color:var(--muted);font-size:11px;margin-bottom:4px;letter-spacing:.01em}
 .row{display:flex;gap:6px}
 .row>*{flex:1}
-.unit{display:flex;border:1px solid var(--line);border-radius:5px;overflow:hidden;flex:none;width:auto}
+.unit{display:flex;border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden;flex:none;width:auto}
 .unit button{border:0;border-radius:0;padding:5px 8px;background:#0c0f17}
+.unit button:hover{background:#141a26}
 .unit button.on{background:var(--accent);color:#1b1600}
-.hint{color:var(--muted);padding:10px 12px;line-height:1.55;font-size:11.5px}
+.hint{color:var(--muted);padding:10px 12px;line-height:1.6;font-size:11.5px}
 .swatch{display:flex;align-items:center;gap:6px}
-.swatch input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:5px;background:none;flex:none;cursor:pointer}
-.scriptbox{background:#0c0f17;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--muted);word-break:break-all;margin-bottom:6px}
+.swatch input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:var(--radius-sm);background:none;flex:none;cursor:pointer}
+.scriptbox{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-sm);padding:7px 9px;font-size:11.5px;color:var(--muted);word-break:break-all;margin-bottom:6px}
 .scriptbox code{color:var(--accent2)}
-#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#202938;border:1px solid var(--accent2);padding:7px 14px;border-radius:8px;display:none;z-index:9;max-width:90%}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#1b2330;border:1px solid var(--accent2);padding:8px 16px;border-radius:var(--radius);box-shadow:var(--shadow-md);display:none;z-index:9;max-width:90%}
 #toast.err{background:#3a1d24;border-color:var(--danger)}
 </style></head><body>
 <div id="app">
   <header>
     <b>⚡ VOLT <span>UI MAKER</span></b>
     <div class="toolbar">
-      <button id="addBoxBtn" title="Add a positioned box - use it for panels, labels or HUD readouts">▭ Box</button>
-      <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
-      <button id="addShapeBtn" title="Add a decorative shape - circle, triangle, diamond, pentagon, hexagon or star - with a solid, gradient or holographic fill and an optional border">◆ Shape</button>
-      <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
-      <button id="addVideoBtn" title="Import a background/promo video clip - plays muted, looping and automatically">▶ Video</button>
-      <span class="sep"></span>
-      <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
-      <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
-      <span class="sep"></span>
+      <div class="toolGroup">
+        <button id="addBoxBtn" title="Add a positioned box - use it for panels, labels or HUD readouts">▭ Box</button>
+        <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
+        <button id="addShapeBtn" title="Add a decorative shape - circle, triangle, diamond, pentagon, hexagon or star - with a solid, gradient or holographic fill and an optional border">◆ Shape</button>
+        <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
+        <button id="addVideoBtn" title="Import a background/promo video clip - plays muted, looping and automatically">▶ Video</button>
+      </div>
+      <div class="toolGroup">
+        <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
+        <button id="btnRedo" title="Redo (Ctrl+Y)">↷</button>
+      </div>
       <label>Size <select id="preset"></select></label>
       <label title="Whether this screen is shown the moment the game starts - turn off for menus, pause overlays or popups opened later by a button or script"><input type="checkbox" id="chkVisibleStart"> Visible at start</label>
       <button id="btnWide" title="More room to work with">⬌ Wide panel</button>
       <span class="spacer"></span>
-      <button id="btnCopy" title="Copy the generated Volt code to your clipboard">Copy code</button>
-      <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
+      <div class="toolGroup">
+        <button id="btnCopy" title="Copy the generated Volt code to your clipboard">Copy code</button>
+        <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
+      </div>
     </div>
   </header>
   <div class="screens" id="screenTabs"></div>
@@ -797,10 +817,10 @@ function startRenamePreset(row, id) {
 function renderPresets() {
   const box = $('#presetsBox'); if (!box) return;
   const canSave = sel.size === 1;
-  const saveRow = `<div class="presetSave"><span class="hint" style="padding:0">Presets</span><button type="button" id="btnSavePreset" ${canSave ? '' : 'disabled'} title="${canSave ? 'Save the selected piece\'s look (colors, size, effects) for reuse' : 'Select exactly one piece to save its look as a preset'}">+ Save look</button></div>`;
+  const saveBtn = $('#btnSavePreset');
+  if (saveBtn) { saveBtn.disabled = !canSave; saveBtn.title = canSave ? 'Save the selected piece\'s look (colors, size, effects) for reuse' : 'Select exactly one piece to save its look as a preset'; }
   const rows = doc.presets.map((p) => `<div class="presetRow" data-id="${p.id}" title="Click to add a new piece with this look"><span class="pswatch" style="${presetSwatchStyle(p.el)}">${p.el.kind === 'shape' ? `<span style="font-size:10px">${SHAPE_ICONS[p.el.shapeType || 'rectangle'] || ''}</span>` : ''}</span><span class="pname">${esc(p.name)}</span><button type="button" class="ltiny" data-del-preset="${p.id}" title="Delete this preset">×</button></div>`).join('');
-  box.innerHTML = saveRow + (rows || '<div class="hint">No saved presets yet. Select a piece and click "+ Save look" to reuse its style elsewhere.</div>');
-  const saveBtn = $('#btnSavePreset'); if (saveBtn) saveBtn.addEventListener('click', saveSelectionAsPreset);
+  box.innerHTML = rows || '<div class="hint">No saved presets yet. Select a piece and click "+ Save look" to reuse its style elsewhere.</div>';
   box.querySelectorAll('.presetRow').forEach((row) => {
     const id = Number(row.dataset.id);
     row.addEventListener('click', (e) => { if (e.target.closest('[data-del-preset]')) return; insertFromPreset(id); });
@@ -1350,7 +1370,10 @@ $('#btnCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(code); toast('Plain JavaScript copied - paste it into a <script> tag on any HTML page and it works there too.'); }
   catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
 };
-$('#props').innerHTML = '<div class="layers" id="layersBox"></div><div class="presets" id="presetsBox"></div><div class="detail" id="detailBox"></div>';
+$('#props').innerHTML = '<div class="paneSection"><h3><span class="sectionIcon">&#9636;</span>Layers</h3><div class="layers" id="layersBox"></div></div>'
+  + '<div class="paneSection"><h3><span class="sectionIcon">&#10022;</span>Presets<button type="button" id="btnSavePreset" class="sectionAction">+ Save look</button></h3><div class="presets" id="presetsBox"></div></div>'
+  + '<div class="detail" id="detailBox"></div>';
+$('#btnSavePreset').onclick = saveSelectionAsPreset;
 fillPresetSelect(); renderScreenTabs(); renderAll();
 commit(); // seed an initial undo baseline even before any project data arrives
 })();
