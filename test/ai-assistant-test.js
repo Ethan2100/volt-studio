@@ -85,6 +85,11 @@ await t('looksDegenerate also catches a half-repeated collapse (seen live: "text
   assert.strictEqual(ai.looksDegenerate(halfRepeated), true);
 });
 
+await t('looksDegenerate also catches just ONE exact duplicate line among otherwise-distinct ones (seen live, chat mode: two "pasty" lines identical, two others distinct - the old half-or-more threshold missed this)', () => {
+  const oneDuplicate = '#html\nbackground.color = "orange"\ntext.color = "white"\ntitle "The Roasted Bean"\nprint "Welcome to The Roasted Bean"\nheading "About us"\nprint "We offer a wide variety of coffee drinks and a selection of pastries."\nprint "We offer a wide variety of coffee drinks and a selection of pastries."\n';
+  assert.strictEqual(ai.looksDegenerate(oneDuplicate), true);
+});
+
 await t('buildUserPrompt and buildSystemPrompt produce non-empty, on-topic text', () => {
   const sys = ai.buildSystemPrompt();
   const user = ai.buildUserPrompt({ name: 'Ember & Oak', description: 'a cozy coffee shop' });

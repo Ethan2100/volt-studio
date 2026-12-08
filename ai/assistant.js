@@ -288,10 +288,16 @@ function looksDegenerate(voltSource) {
   if (lines.length < 2) return false;
   const bodies = lines.map((l) => l.replace(/^(print|heading) "/, '').replace(/"$/, '').trim().toLowerCase());
   const unique = new Set(bodies);
-  // Not just a full collapse to one repeated line (seen: "classic" x4) -
-  // half-or-more of the lines repeating (seen: "text-align", "classical",
-  // "text-align", "text-align") is just as clearly not real content.
-  return unique.size <= Math.floor(lines.length / 2);
+  // Catches a full collapse to one repeated line (seen: "classic" x4), a
+  // half-repeated collapse (seen: "text-align", "classical", "text-align",
+  // "text-align"), AND the narrower case found live in chat mode: a real
+  // Qwen generation that wrote one genuinely different line and then
+  // repeated a second line byte-for-byte as a third - only one duplicate
+  // among four otherwise-distinct lines, which the old "half or more
+  // repeats" threshold let through. No two real, independently-written
+  // sentences come out identical, so ANY exact duplicate is reason enough
+  // to retry.
+  return unique.size < lines.length;
 }
 
 async function generateOnce({ llama, model, LlamaChatSession, LlamaGrammar }, { name, description }, temperature) {
