@@ -104,6 +104,7 @@ aside h3{margin:0;padding:9px 12px;font-size:11px;letter-spacing:.06em;text-tran
     <div class="toolbar">
       <button id="addBoxBtn" title="Add a positioned box - use it for panels, labels or HUD readouts">▭ Box</button>
       <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
+      <button id="addShapeBtn" title="Add a decorative shape - circle, triangle, diamond, pentagon, hexagon or star - with a solid, gradient or holographic fill and an optional border">◆ Shape</button>
       <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
       <button id="addVideoBtn" title="Import a background/promo video clip - plays muted, looping and automatically">▶ Video</button>
       <span class="sep"></span>
@@ -354,6 +355,18 @@ function addButton() {
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
   createButtonScript(el);
 }
+// Shapes are decorative, non-interactive pieces: circle, triangle, diamond,
+// pentagon, hexagon or star (plus a plain rectangle, mainly useful once you
+// want a gradient or holographic rectangle without the "Box" label text).
+// They share the Box/Button's background (solid/gradient/holographic),
+// border and animation options, just rendered with a different outline.
+const SHAPE_LABELS = { rectangle: 'Rectangle', circle: 'Circle', triangle: 'Triangle', diamond: 'Diamond', pentagon: 'Pentagon', hexagon: 'Hexagon', star: 'Star' };
+const SHAPE_ICONS = { rectangle: '▭', circle: '●', triangle: '▲', diamond: '◆', pentagon: '⬠', hexagon: '⬡', star: '★' };
+function addShape() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'shape', shapeType: 'circle', x: 20 + off, y: 20 + off, w: 16, h: 16, unit: 'pct', bg: '#8bc5ff', bg2: '#ffffff', gradientAngle: 90, color: '#1b1600', padding: 0, radius: 0, fontSize: 16, text: '', borderWidth: 0, borderColor: '#000000' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
 function createButtonScript(el) {
   if (!projectOpen) { toast('Open or save this game in a project folder, then click "Create script" again.', true); renderProps(); return; }
   el.scriptPending = true; renderProps();
@@ -457,7 +470,7 @@ function renderStage() {
   stage.dataset.scale = scale;
   stage.innerHTML = '';
   for (const el of ui.elements) {
-    const holoClass = (el.kind === 'box' || el.kind === 'button') && el.bgStyle && el.bgStyle !== 'solid' ? ' ' + el.bgStyle.replace(/^holo-/, 'volt-ui-holo-') : '';
+    const holoClass = holoClassFor(el) ? ' ' + holoClassFor(el) : '';
     const animClass = animClassFor(el) ? ' ' + animClassFor(el) + ' volt-anim-loop' : '';
     const d = document.createElement('div');
     d.className = 'el' + (sel.has(el.id) ? ' sel' : '') + holoClass + animClass;
@@ -473,12 +486,19 @@ function renderStage() {
         d.appendChild(media);
       } else { const p = document.createElement('span'); p.className = 'ph'; p.textContent = el.src ? `Saved - reopen the ${el.kind} to preview it again` : `(no ${el.kind})`; d.appendChild(p); }
     } else {
-      if (!holoClass) d.style.background = el.bg || 'transparent';
+      if (!holoClass) d.style.background = bgValueFor(el);
       d.style.color = el.color || '#000';
       d.style.padding = (el.padding || 0) + 'px';
       d.style.fontSize = (el.fontSize || 16) + 'px';
       d.textContent = el.text || '';
       if (el.kind === 'button') { d.style.fontWeight = '600'; d.style.boxShadow = '0 2px 0 rgba(0,0,0,.25)'; }
+      if (el.kind === 'shape') {
+        const clip = shapeClipFor(el.shapeType);
+        if (clip === 'circle') d.style.borderRadius = '50%';
+        else if (clip) { d.style.clipPath = clip; d.style.borderRadius = '0'; }
+      }
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
     }
     if (sel.size === 1 && sel.has(el.id)) {
       const h = document.createElement('div'); h.className = 'handle'; h.dataset.resize = el.id;
@@ -565,8 +585,18 @@ window.addEventListener('resize', () => renderStage());
 //  Side panel: a persistent layers list for the active screen, then the
 //  detail form for whatever's selected.
 // ---------------------------------------------------------------------
-function layerLabel(el) { return (el.kind === 'image' || el.kind === 'video') ? (el.name || (el.kind === 'video' ? 'Video' : 'Image')) : (el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1))); }
-function layerIcon(el) { return el.kind === 'button' ? '▣' : el.kind === 'image' ? '▧' : el.kind === 'video' ? '▶' : '▭'; }
+function layerLabel(el) {
+  if (el.kind === 'image' || el.kind === 'video') return el.name || (el.kind === 'video' ? 'Video' : 'Image');
+  if (el.kind === 'shape') return el.text || SHAPE_LABELS[el.shapeType || 'rectangle'] || 'Shape';
+  return el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1));
+}
+function layerIcon(el) {
+  if (el.kind === 'button') return '▣';
+  if (el.kind === 'image') return '▧';
+  if (el.kind === 'video') return '▶';
+  if (el.kind === 'shape') return SHAPE_ICONS[el.shapeType || 'rectangle'] || '◆';
+  return '▭';
+}
 function renderLayers() {
   const box = $('#layersBox'); if (!box) return;
   const rows = [...ui.elements].reverse().map((el) => `<div class="layerRow${sel.has(el.id) ? ' sel' : ''}" data-id="${el.id}"><span class="licon">${layerIcon(el)}</span><span class="lname">${esc(layerLabel(el))}</span><button type="button" class="ltiny" data-dir="up" title="Move forward one">↑</button><button type="button" class="ltiny" data-dir="down" title="Move back one">↓</button></div>`).join('');
@@ -588,29 +618,52 @@ function unitRow(label, el, axis, dim) {
 }
 function renderProps() {
   const box = $('#detailBox'); const ids = [...sel];
-  if (!ids.length) { box.innerHTML = '<div class="hint">Click "Box", "Button", "Image" or "Video" above to add a piece, then click it on the stage (or in the Layers list) to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize. Delete/Backspace removes what\'s selected. Ctrl+Z / Ctrl+Y undo and redo.</div>'; return; }
+  if (!ids.length) { box.innerHTML = '<div class="hint">Click "Box", "Button", "Shape", "Image" or "Video" above to add a piece, then click it on the stage (or in the Layers list) to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize. Delete/Backspace removes what\'s selected. Ctrl+Z / Ctrl+Y undo and redo.</div>'; return; }
   const els = ids.map((id) => ui.elements.find((e) => e.id === id)).filter(Boolean);
   const one = els.length === 1 ? els[0] : null;
   const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
   let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind.charAt(0).toUpperCase() + one.kind.slice(1)}</h3>`;
   if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
   if (one) h += `<div class="field"><label>Layer order</label><div class="row"><button type="button" data-lact="back" title="Send to back">⤓ Back</button><button type="button" data-lact="down" title="Move back one">↓</button><button type="button" data-lact="up" title="Move forward one">↑</button><button type="button" data-lact="front" title="Bring to front">⤒ Front</button></div></div>`;
-  if (one && !isMedia(one)) h += `<div class="field"><label>Text</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
+  if (one && one.kind === 'shape') {
+    const shapeType = one.shapeType || 'rectangle';
+    h += `<div class="field"><label>Shape</label><select data-f5="shapeType">
+      <option value="rectangle"${shapeType === 'rectangle' ? ' selected' : ''}>Rectangle</option>
+      <option value="circle"${shapeType === 'circle' ? ' selected' : ''}>Circle / ellipse</option>
+      <option value="triangle"${shapeType === 'triangle' ? ' selected' : ''}>Triangle</option>
+      <option value="diamond"${shapeType === 'diamond' ? ' selected' : ''}>Diamond</option>
+      <option value="pentagon"${shapeType === 'pentagon' ? ' selected' : ''}>Pentagon</option>
+      <option value="hexagon"${shapeType === 'hexagon' ? ' selected' : ''}>Hexagon</option>
+      <option value="star"${shapeType === 'star' ? ' selected' : ''}>Star</option>
+    </select></div>`;
+  }
+  if (one && !isMedia(one)) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
   if (!els.every(isMedia)) {
     const bgStyle = els[0].bgStyle || 'solid';
     h += `<div class="field"><label>Background</label><div class="swatch"><input type="color" data-f="bgSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg || '') ? els[0].bg : '#000000'}"><input type="text" data-f="bg" value="${esc(els[0].bg || '')}" placeholder="transparent"><button type="button" data-act="bgInvisible" title="Make the background fully transparent">Invisible</button></div>
       <select data-f3="bgStyle" style="margin-top:6px">
         <option value="solid"${bgStyle === 'solid' ? ' selected' : ''}>Solid colour (above)</option>
+        <option value="gradient-linear"${bgStyle === 'gradient-linear' ? ' selected' : ''}>Gradient - linear</option>
+        <option value="gradient-radial"${bgStyle === 'gradient-radial' ? ' selected' : ''}>Gradient - radial</option>
         <option value="holo-shimmer"${bgStyle === 'holo-shimmer' ? ' selected' : ''}>Holographic - iridescent shimmer</option>
         <option value="holo-glitch"${bgStyle === 'holo-glitch' ? ' selected' : ''}>Holographic - sci-fi glitch</option>
       </select></div>`;
+    if (bgStyle === 'gradient-linear' || bgStyle === 'gradient-radial') {
+      h += `<div class="field"><label>Gradient - second colour</label><div class="swatch"><input type="color" data-f="bg2Swatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg2 || '') ? els[0].bg2 : '#ffffff'}"><input type="text" data-f="bg2" value="${esc(els[0].bg2 || '')}" placeholder="#ffffff"></div></div>`;
+      if (bgStyle === 'gradient-linear') h += `<div class="field"><label>Gradient angle (deg)</label><input type="number" min="0" max="360" data-f="gradientAngle" value="${els[0].gradientAngle != null ? els[0].gradientAngle : 90}"></div>`;
+    }
   }
   if (els.some((e) => !isMedia(e))) {
     h += `<div class="field"><label>Text colour</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
     h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
     h += `<div class="field"><label>Padding (px)</label><input type="number" min="0" max="200" data-f="padding" value="${els[0].padding || 0}"></div>`;
+    h += `<div class="field"><label>Border</label><div class="row"><input type="number" min="0" max="40" data-f="borderWidth" value="${els[0].borderWidth || 0}" placeholder="0" style="max-width:68px"><div class="swatch" style="flex:1"><input type="color" data-f="borderColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].borderColor || '') ? els[0].borderColor : '#000000'}"><input type="text" data-f="borderColor" value="${esc(els[0].borderColor || '')}" placeholder="#000000"></div></div></div>`;
   }
-  h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
+  // A clip-path shape (anything but a plain rectangle) ignores border-radius
+  // entirely, so the field would do nothing - hide it rather than leave a
+  // control on screen that has no visible effect.
+  const hideRadius = one && one.kind === 'shape' && (one.shapeType || 'rectangle') !== 'rectangle';
+  if (!hideRadius) h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
   const animVal = els[0].anim || 'none';
   h += `<div class="field"><label>Animation</label><select data-f4="anim">
     <option value="none"${animVal === 'none' ? ' selected' : ''}>None</option>
@@ -673,8 +726,12 @@ function wireProps(els, one) {
     const apply = () => {
       if (f === 'bgSwatch') { for (const e of els) e.bg = inp.value; const t = box.querySelector('[data-f="bg"]'); if (t) t.value = inp.value; }
       else if (f === 'bg') { for (const e of els) e.bg = inp.value; const sw = box.querySelector('[data-f="bgSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'bg2Swatch') { for (const e of els) e.bg2 = inp.value; const t = box.querySelector('[data-f="bg2"]'); if (t) t.value = inp.value; }
+      else if (f === 'bg2') { for (const e of els) e.bg2 = inp.value; const sw = box.querySelector('[data-f="bg2Swatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'colorSwatch') { for (const e of els) e.color = inp.value; const t = box.querySelector('[data-f="color"]'); if (t) t.value = inp.value; }
       else if (f === 'color') { for (const e of els) e.color = inp.value; const sw = box.querySelector('[data-f="colorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'borderColorSwatch') { for (const e of els) e.borderColor = inp.value; const t = box.querySelector('[data-f="borderColor"]'); if (t) t.value = inp.value; }
+      else if (f === 'borderColor') { for (const e of els) e.borderColor = inp.value; const sw = box.querySelector('[data-f="borderColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'text') { if (one) one.text = inp.value; }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
@@ -715,12 +772,21 @@ function wireProps(els, one) {
     });
   }
   const bgStyleSel = box.querySelector('[data-f3="bgStyle"]');
-  if (bgStyleSel) bgStyleSel.addEventListener('change', () => { for (const e of els) e.bgStyle = bgStyleSel.value; renderStage(); commit(); persist(); });
+  // renderProps() (not just renderStage()) so switching to/from a gradient
+  // style immediately shows/hides the second-colour and angle fields.
+  if (bgStyleSel) bgStyleSel.addEventListener('change', () => { for (const e of els) e.bgStyle = bgStyleSel.value; renderStage(); renderProps(); commit(); persist(); });
   box.querySelectorAll('[data-f4]').forEach((inp) => {
     inp.addEventListener('change', () => {
       const f = inp.dataset.f4;
       if (f === 'anim') for (const e of els) e.anim = inp.value;
       else if (f === 'animTrigger') for (const e of els) e.animTrigger = inp.value;
+      renderStage(); renderProps(); commit(); persist();
+    });
+  });
+  box.querySelectorAll('[data-f5]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const f = inp.dataset.f5;
+      if (f === 'shapeType') for (const e of els) e.shapeType = inp.value;
       renderStage(); renderProps(); commit(); persist();
     });
   });
@@ -804,16 +870,49 @@ function classListFor(el) {
   if (anim) { parts.push(anim); if ((el.animTrigger || 'load') === 'load') parts.push('volt-anim-loop'); }
   return parts.join(' ');
 }
+// Solid colour, or a linear/radial gradient between the background colour
+// and a second colour - used by both the panel's own live preview
+// (renderStage) and the generated game (styleFor), so the two always match.
+function bgValueFor(el) {
+  const style = el.bgStyle || 'solid';
+  if (style === 'gradient-linear') return `linear-gradient(${Math.round(Number(el.gradientAngle)) || 90}deg, ${cssVal(el.bg, '#000000')}, ${cssVal(el.bg2, '#ffffff')})`;
+  if (style === 'gradient-radial') return `radial-gradient(circle, ${cssVal(el.bg, '#000000')}, ${cssVal(el.bg2, '#ffffff')})`;
+  return cssVal(el.bg, 'transparent');
+}
+// Outline for each "Shape" preset - 'circle' is a sentinel meaning "use
+// border-radius:50% instead of clip-path" (crisper edges than a clipped
+// circle); 'rectangle' (or anything unrecognized) returns '', meaning "use
+// the ordinary corner-radius field" exactly like a Box.
+function shapeClipFor(type) {
+  switch (type) {
+    case 'circle': return 'circle';
+    case 'triangle': return 'polygon(50% 0%, 0% 100%, 100% 100%)';
+    case 'diamond': return 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)';
+    case 'pentagon': return 'polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%)';
+    case 'hexagon': return 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)';
+    case 'star': return 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)';
+    default: return '';
+  }
+}
 function styleFor(el) {
   let s = `position:absolute;left:${round1(el.x)}%;top:${round1(el.y)}%;width:${round1(el.w)}%;height:${round1(el.h)}%;box-sizing:border-box;`;
   if (isMediaKind(el.kind)) return s + `border-radius:${Math.max(0, Number(el.radius) || 0)}px;object-fit:cover;`;
   const holo = !!holoClassFor(el);
-  const bg = holo ? '' : `background:${cssVal(el.bg, 'transparent')};`;
-  return s + bg + `color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;border-radius:${Math.max(0, Number(el.radius) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;`;
+  const bg = holo ? '' : `background:${bgValueFor(el)};`;
+  let outline;
+  if (el.kind === 'shape') {
+    const clip = shapeClipFor(el.shapeType);
+    outline = clip === 'circle' ? 'border-radius:50%;' : clip ? `clip-path:${clip};` : `border-radius:${Math.max(0, Number(el.radius) || 0)}px;`;
+  } else {
+    outline = `border-radius:${Math.max(0, Number(el.radius) || 0)}px;`;
+  }
+  const bw = Math.max(0, Number(el.borderWidth) || 0);
+  const border = bw > 0 ? `border:${bw}px solid ${cssVal(el.borderColor, '#000000')};` : '';
+  return s + bg + outline + border + `color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;`;
 }
-function genCode() {
+function genVoltLines() {
   const anyElements = doc.screens.some((s) => s.elements.length);
-  if (!anyElements) return '';
+  if (!anyElements) return [];
   const multi = doc.screens.length > 1;
   const anyHolo = doc.screens.some((s) => s.elements.some((el) => holoClassFor(el)));
   const anyAnim = doc.screens.some((s) => s.elements.some((el) => animClassFor(el)));
@@ -848,7 +947,10 @@ function genCode() {
       const style = styleFor(el);
       const cls = classListFor(el);
       const setClass = cls ? `v.className = ${jstr(cls)}; ` : '';
-      if (el.kind === 'box') lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)}; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      // Box and Shape are both just a styled, optionally-labelled div - a
+      // shape only differs in its outline (clip-path or border-radius:50%,
+      // both already baked into `style` by styleFor()).
+      if (el.kind === 'box' || el.kind === 'shape') lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)}; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       else if (isMediaKind(el.kind) && el.src) {
         const mv = mediaVar(el);
         const mediaCls = cls ? `${mv}.className = ${jstr(cls)}; ` : '';
@@ -863,7 +965,12 @@ function genCode() {
           const fn = action === 'showScreen' ? 'voltShowScreen' : action === 'hideScreen' ? 'voltHideScreen' : 'voltToggleScreen';
           call = dest ? `${fn}(${jstr(dest.name)});` : '/* pick a target screen for this button in the UI Maker panel */';
         }
-        lines.push(`# (() => { const v = document.createElement('button'); ${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + 'border:0;cursor:pointer;')}; v.onclick = () => { ${call} }; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        // Only force a borderless look when the user hasn't set a custom
+        // border width - styleFor() already emitted the real `border:` rule
+        // in `style` when they have, and this would otherwise override it
+        // (later properties win in an inline style string).
+        const borderReset = Math.max(0, Number(el.borderWidth) || 0) > 0 ? 'cursor:pointer;' : 'border:0;cursor:pointer;';
+        lines.push(`# (() => { const v = document.createElement('button'); ${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call} }; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
     }
   }
@@ -874,20 +981,48 @@ function genCode() {
   // buttons (wired to whatever they did before your last edit) sitting
   // in the page alongside the new ones.
   lines.push('// --- end of UI Maker generated code ---');
-  return lines.join('\n') + '\n';
+  return lines;
 }
+// "Insert into game" targets a .volt file, where a line starting with '#'
+// means "copy the rest of this line into the compiled output verbatim" -
+// that's how genVoltLines() gets its box/button/video creation code to run
+// as real JavaScript once Volt compiles the game. But copied on its own
+// into a normal HTML page's <script> tag, a bare '#' at the start of a
+// line is a syntax error - nothing would run. toPlainJs() turns the same
+// lines into ordinary, self-contained JavaScript: '#' markers are
+// stripped, and Volt's own `video x = "f"` / `image x = "f"` declarations
+// (not valid outside Volt) become the equivalent plain
+// document.createElement(...) call - so "Copy code" gives you something
+// that works dropped straight into any HTML page, no Volt involved.
+function toPlainJs(lines) {
+  return lines.map((line) => {
+    const vid = /^video (\w+) = "(.*)"$/.exec(line);
+    if (vid) return `const ${vid[1]} = (() => { const v = document.createElement('video'); v.muted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.src = ${jstr(vid[2])}; v.load(); return v; })();`;
+    const img = /^image (\w+) = "(.*)"$/.exec(line);
+    if (img) return `const ${img[1]} = (() => { const im = new Image(); im.src = ${jstr(img[2])}; return im; })();`;
+    if (line.startsWith('# ')) return line.slice(2);
+    if (line === '#') return '';
+    return line;
+  });
+}
+function genCode() { const lines = genVoltLines(); return lines.length ? lines.join('\n') + '\n' : ''; }
+function genPlainCode() { const lines = genVoltLines(); return lines.length ? toPlainJs(lines).join('\n') + '\n' : ''; }
 $('#addBoxBtn').onclick = addBox;
 $('#addButtonBtn').onclick = addButton;
+$('#addShapeBtn').onclick = addShape;
 $('#addImageBtn').onclick = pickImageAndAdd;
 $('#addVideoBtn').onclick = pickVideoAndAdd;
 $('#btnInsert').onclick = () => {
-  const code = genCode(); if (!code) { toast('Add a box, button, image or video first.', true); return; }
+  const code = genCode(); if (!code) { toast('Add a box, button, shape, image or video first.', true); return; }
   toHost('insert', { code });
   toast('Inserted at your cursor - make sure it landed at the top level of the .volt file, not inside a function or { }.');
 };
 $('#btnCopy').onclick = async () => {
-  const code = genCode(); if (!code) { toast('Add a box, button, image or video first.', true); return; }
-  try { await navigator.clipboard.writeText(code); toast('Code copied to clipboard'); }
+  // Plain JS here, not genCode()'s Volt-flavoured output - this is the copy
+  // button people reach for to paste into a plain <script> tag on any HTML
+  // page, so it needs to run there with no Volt runtime involved.
+  const code = genPlainCode(); if (!code) { toast('Add a box, button, shape, image or video first.', true); return; }
+  try { await navigator.clipboard.writeText(code); toast('Plain JavaScript copied - paste it into a <script> tag on any HTML page and it works there too.'); }
   catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
 };
 $('#props').innerHTML = '<div class="layers" id="layersBox"></div><div class="detail" id="detailBox"></div>';
