@@ -793,7 +793,7 @@ $('#stage').addEventListener('pointerdown', (e) => {
     // An ordinary click on a grouped piece selects its whole group, like a
     // real design tool's group - shift-click above still lets you pick out
     // one member of a group on its own when you need to.
-    else if (!sel.has(id)) sel = (clicked && clicked.groupId != null) ? new Set(ui.elements.filter((x) => x.groupId === clicked.groupId).map((x) => x.id)) : new Set([id]);
+    else if (!sel.has(id)) sel = siblingSelectionFor(clicked) || new Set([id]);
     renderAll();
     const origin = [...sel].map((i) => ui.elements.find((x) => x.id === i)).filter((el) => el && !el.locked).map((el) => ({ el, x: el.x, y: el.y }));
     drag = { type: 'move', origin, startX: p.x, startY: p.y };
@@ -819,6 +819,7 @@ $('#stage').addEventListener('pointermove', (e) => {
     const dwPct = (p.x - drag.startX) / ui.canvasW * 100, dhPct = (p.y - drag.startY) / ui.canvasH * 100;
     drag.el.w = clamp(drag.startW + dwPct, 2, 100 - drag.el.x);
     drag.el.h = clamp(drag.startH + dhPct, 2, 100 - drag.el.y);
+    if (drag.el.stackId != null) reflowStack(drag.el.stackId);
     renderStage(); renderProps();
   } else if (drag.type === 'marquee') {
     drag.x = p.x; drag.y = p.y;
@@ -871,6 +872,15 @@ window.addEventListener('keydown', (e) => {
 });
 let clip = null, nudgeTimer = 0;
 function selectedEls() { return ui.elements.filter((x) => sel.has(x.id)); }
+// Clicking one member of a stack or a plain group selects every member,
+// like a real design tool's group - shift-click still lets you pick out
+// one member on its own when you need to.
+function siblingSelectionFor(clicked) {
+  if (!clicked) return null;
+  if (clicked.stackId != null) return new Set(ui.elements.filter((x) => x.stackId === clicked.stackId).map((x) => x.id));
+  if (clicked.groupId != null) return new Set(ui.elements.filter((x) => x.groupId === clicked.groupId).map((x) => x.id));
+  return null;
+}
 // Duplicate / paste: deep copies with fresh ids, nudged by `offsetPct` so
 // they don't sit exactly on top of the originals. A whole group copied
 // together stays a group (with a new group id, separate from the original).
@@ -880,6 +890,7 @@ function pasteCopies(list, offsetPct) {
   const made = list.map((src) => {
     const el = JSON.parse(JSON.stringify(stripRuntime(src)));
     el.id = uid(); delete el.locked;
+    delete el.stackId; delete el.stackDir; delete el.stackGap; delete el.stackAlign; delete el.stackOrder;
     el.x = clamp(el.x + offsetPct, 0, 100 - el.w); el.y = clamp(el.y + offsetPct, 0, 100 - el.h);
     if (el.groupId != null) { if (!groupMap.has(el.groupId)) groupMap.set(el.groupId, uid()); el.groupId = groupMap.get(el.groupId); }
     if (el.name && (el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker')) el.name = el.name + ' copy';
@@ -889,7 +900,13 @@ function pasteCopies(list, offsetPct) {
   sel = new Set(made.map((x) => x.id));
   renderAll(); commit(); persist();
 }
-function deleteSelected() { ui.elements = ui.elements.filter((e) => !sel.has(e.id)); sel = new Set(); renderAll(); commit(); persist(); }
+function deleteSelected() {
+  const affected = new Set(selectedEls().map((e) => e.stackId).filter((x) => x != null));
+  ui.elements = ui.elements.filter((e) => !sel.has(e.id));
+  sel = new Set();
+  for (const sid of affected) reflowStack(sid);
+  renderAll(); commit(); persist();
+}
 
 // ---------------------------------------------------------------------
 // Align/distribute/group: with one thing selected, align lines it up
@@ -950,6 +967,47 @@ function ungroupSelected() {
   for (const id of sel) { const e = ui.elements.find((x) => x.id === id); if (e) delete e.groupId; }
   renderAll(); commit(); persist();
 }
+// ---------------------------------------------------------------------
+//  Live stacks ("auto layout"): a row or column that keeps an even gap
+//  and shifts its members when one is resized, added or removed. Unlike
+//  a plain group, a stack owns its members' x/y along the main axis.
+//  dir: 'row' (left to right) or 'col' (top to bottom). stackOrder fixes
+//  the sequence once, so reflow doesn't depend on positions it is about
+//  to overwrite.
+// ---------------------------------------------------------------------
+function makeStack(dir) {
+  const list = selectedEls().filter((e) => !e.locked);
+  if (list.length < 2) return;
+  const key = dir === 'row' ? 'x' : 'y';
+  const sorted = [...list].sort((a, b) => a[key] - b[key]);
+  const sid = uid();
+  sorted.forEach((e, i) => { e.stackId = sid; e.stackDir = dir; e.stackGap = e.stackGap ?? 2; e.stackAlign = e.stackAlign || 'start'; e.stackOrder = i; delete e.groupId; });
+  reflowStack(sid);
+  renderAll(); commit(); persist();
+}
+function reflowStack(sid) {
+  const members = ui.elements.filter((e) => e.stackId === sid).sort((a, b) => a.stackOrder - b.stackOrder);
+  if (!members.length) return;
+  const dir = members[0].stackDir, gap = members[0].stackGap ?? 2, align = members[0].stackAlign || 'start';
+  const mainKey = dir === 'row' ? 'x' : 'y', mainDim = dir === 'row' ? 'w' : 'h';
+  const crossKey = dir === 'row' ? 'y' : 'x', crossDim = dir === 'row' ? 'h' : 'w';
+  const anchorMain = Math.min(...members.map((m) => m[mainKey]));
+  const crossStart = Math.min(...members.map((m) => m[crossKey]));
+  const crossExtent = Math.max(...members.map((m) => m[crossKey] + m[crossDim])) - crossStart;
+  let cursor = anchorMain;
+  for (const m of members) {
+    m[mainKey] = clamp(cursor, 0, 100 - m[mainDim]);
+    cursor += m[mainDim] + gap;
+    if (align === 'center') m[crossKey] = clamp(crossStart + (crossExtent - m[crossDim]) / 2, 0, 100 - m[crossDim]);
+    else if (align === 'end') m[crossKey] = clamp(crossStart + crossExtent - m[crossDim], 0, 100 - m[crossDim]);
+    else m[crossKey] = clamp(crossStart, 0, 100 - m[crossDim]);
+  }
+}
+function unstackSelected() {
+  const sids = new Set(selectedEls().map((e) => e.stackId).filter((x) => x != null));
+  for (const e of ui.elements) if (sids.has(e.stackId)) { delete e.stackId; delete e.stackDir; delete e.stackGap; delete e.stackAlign; delete e.stackOrder; }
+  renderAll(); commit(); persist();
+}
 window.addEventListener('resize', () => renderStage());
 
 // ---------------------------------------------------------------------
@@ -985,7 +1043,7 @@ function renderLayers() {
       if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); }
       else {
         const clicked = ui.elements.find((x) => x.id === id);
-        sel = (clicked && clicked.groupId != null) ? new Set(ui.elements.filter((x) => x.groupId === clicked.groupId).map((x) => x.id)) : new Set([id]);
+        sel = siblingSelectionFor(clicked) || new Set([id]);
       }
       renderAll();
     });
@@ -1008,7 +1066,7 @@ function presetSwatchStyle(el) {
 function saveSelectionAsPreset() {
   const ids = [...sel]; if (ids.length !== 1) return;
   const el = ui.elements.find((e) => e.id === ids[0]); if (!el) return;
-  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId', 'locked']);
+  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId', 'locked', 'stackId', 'stackDir', 'stackGap', 'stackAlign', 'stackOrder']);
   const copy = {}; for (const k in el) if (!exclude.has(k)) copy[k] = el[k];
   doc.presets.push({ id: uid(), name: layerLabel(el) || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1)), el: copy });
   renderPresets(); commit(); persist();
@@ -1129,6 +1187,23 @@ function renderProps() {
   if (els.length >= 3) h += `<div class="field"><label>Distribute spacing</label><div class="row"><button type="button" data-dist="h" title="Even horizontal gaps">⇔ Across</button><button type="button" data-dist="v" title="Even vertical gaps">⇕ Down</button></div></div>`;
   if (els.length >= 2 || els.some((e) => e.groupId != null)) {
     h += `<div class="field"><label>Group</label><div class="row">${els.length >= 2 ? '<button type="button" data-act="groupSel">Group</button>' : ''}${els.some((e) => e.groupId != null) ? '<button type="button" data-act="ungroupSel">Ungroup</button>' : ''}</div></div>`;
+  }
+  {
+    const stackIds = new Set(els.map((e) => e.stackId).filter((x) => x != null));
+    if (stackIds.size === 1 && els.length >= 2) {
+      const dirv = els[0].stackDir === 'col' ? 'col' : 'row';
+      h += `<div class="field"><label>Stack (${dirv === 'row' ? 'row, left to right' : 'column, top to bottom'})</label>
+        <div class="row"><div style="flex:1"><input type="number" min="0" max="30" step="0.5" data-stackgap value="${els[0].stackGap ?? 2}"></div><div class="unit">% gap</div></div>
+        <select data-stackalign style="margin-top:6px">
+          <option value="start"${(els[0].stackAlign || 'start') === 'start' ? ' selected' : ''}>${dirv === 'row' ? 'Align top' : 'Align left'}</option>
+          <option value="center"${els[0].stackAlign === 'center' ? ' selected' : ''}>Align centre</option>
+          <option value="end"${els[0].stackAlign === 'end' ? ' selected' : ''}>${dirv === 'row' ? 'Align bottom' : 'Align right'}</option>
+        </select>
+        <div style="margin-top:6px"><button type="button" data-act="unstackSel">Unstack</button></div>
+      </div>`;
+    } else if (els.length >= 2) {
+      h += `<div class="field"><label>Arrange as a live stack</label><div class="row"><button type="button" data-act="stackRow">→ Row</button><button type="button" data-act="stackCol">↓ Column</button></div><div style="color:var(--muted);font-size:11px;margin-top:4px">Keeps an even gap and shifts the others when one is resized, added or removed.</div></div>`;
+    }
   }
   h += gClose;
   if (one && one.kind === 'shape') {
@@ -1556,6 +1631,26 @@ function wireProps(els, one) {
       }
       if (b.dataset.act === 'groupSel') groupSelected();
       if (b.dataset.act === 'ungroupSel') ungroupSelected();
+      if (b.dataset.act === 'stackRow') makeStack('row');
+      if (b.dataset.act === 'stackCol') makeStack('col');
+      if (b.dataset.act === 'unstackSel') unstackSelected();
+    });
+  });
+  box.querySelectorAll('[data-stackgap]').forEach((inp) => {
+    const apply = () => {
+      const sid = els[0] && els[0].stackId; if (sid == null) return;
+      const v = Math.max(0, Number(inp.value) || 0);
+      for (const e of ui.elements) if (e.stackId === sid) e.stackGap = v;
+      reflowStack(sid); renderStage(); persist();
+    };
+    inp.addEventListener('input', apply);
+    inp.addEventListener('change', () => { apply(); commit(); });
+  });
+  box.querySelectorAll('[data-stackalign]').forEach((selEl) => {
+    selEl.addEventListener('change', () => {
+      const sid = els[0] && els[0].stackId; if (sid == null) return;
+      for (const e of ui.elements) if (e.stackId === sid) e.stackAlign = selEl.value;
+      reflowStack(sid); renderStage(); renderProps(); commit(); persist();
     });
   });
   box.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => alignSelected(b.dataset.align)));
