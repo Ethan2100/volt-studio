@@ -64,6 +64,10 @@ header b span{color:var(--accent)}
 .el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .el .ph{color:var(--muted);font-size:11px;pointer-events:none}
 .el.locked{outline:1px dashed rgba(134,149,171,.45);outline-offset:-1px}
+.anchorGrid{display:grid;grid-template-columns:repeat(3,30px);gap:3px}
+.anchorGrid button{padding:3px 0;font-size:12px;line-height:1.2}
+.anchorGrid button.on{background:var(--accent);border-color:var(--accent);color:#1b1600}
+.el .pin{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--accent2);box-shadow:0 0 0 2px #0c1018;pointer-events:none;translate:-50% -50%}
 #marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
 .guide{position:absolute;pointer-events:none;z-index:5}
 .guide.guideV{top:0;bottom:0;border-left:1px dashed #ff6ec7}
@@ -616,6 +620,7 @@ function renderStage() {
         const sp = document.createElement('div'); sp.textContent = el.speaker; sp.style.cssText = 'font-weight:700;opacity:.85'; d.appendChild(sp);
       }
       const body = document.createElement('div'); body.textContent = el.text || ''; d.appendChild(body);
+      if ((el.variant || 'dialogue') === 'dialogue' && el.waitForPlayer) { const nx = document.createElement('div'); nx.textContent = '▼'; nx.style.cssText = 'position:absolute;right:12px;bottom:8px;font-size:.75em;opacity:.8'; d.appendChild(nx); }
     } else if (el.kind === 'tracker' && (el.variant || 'text') === 'bar') {
       d.style.position = 'relative'; d.style.overflow = 'hidden';
       if (!holoClass) d.style.background = bgValueFor(el);
@@ -650,6 +655,12 @@ function renderStage() {
     }
     if (!isMediaKind(el.kind)) d.style.cssText += textStyleFor(el);
     if (el.locked) { d.style.pointerEvents = 'none'; d.classList.add('locked'); }
+    if (sel.has(el.id) && ANCHORS.includes(el.anchor) && el.anchor !== 'tl') {
+      const pin = document.createElement('div'); pin.className = 'pin'; pin.title = 'Pinned here';
+      pin.style.left = el.anchor.endsWith('l') ? '0' : el.anchor.endsWith('r') ? '100%' : '50%';
+      pin.style.top = el.anchor.startsWith('t') ? '0' : el.anchor.startsWith('b') ? '100%' : '50%';
+      d.appendChild(pin);
+    }
     if (sel.size === 1 && sel.has(el.id)) {
       const h = document.createElement('div'); h.className = 'handle'; h.dataset.resize = el.id;
       d.appendChild(h);
@@ -1025,6 +1036,13 @@ function renderProps() {
   const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
   let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind.charAt(0).toUpperCase() + one.kind.slice(1)}</h3>`;
   if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
+  {
+    const a0 = ANCHORS.includes(els[0].anchor) ? els[0].anchor : 'tl';
+    const glyph = { tl: '↖', t: '↑', tr: '↗', l: '←', c: '•', r: '→', bl: '↙', b: '↓', br: '↘' };
+    h += `<div class="field"><label>Pin to (on other screen shapes)</label><div class="anchorGrid">${ANCHORS.map((k) => `<button type="button" data-anchor="${k}" class="${a0 === k ? 'on' : ''}" title="Stay measured from the ${({ tl: 'top-left corner', t: 'top edge (centred)', tr: 'top-right corner', l: 'left edge (centred)', c: 'centre', r: 'right edge (centred)', bl: 'bottom-left corner', b: 'bottom edge (centred)', br: 'bottom-right corner' })[k]}">${glyph[k]}</button>`).join('')}</div></div>`;
+    h += selectField('Size on other screens', 'sizeMode', els[0].sizeMode, [['', 'Scale with the screen'], ['fixed', 'Keep this pixel size']]);
+    if (els[0].sizeMode !== 'fixed') h += `<div class="field"><label><input type="checkbox" data-fchk="keepAspect" ${els[0].keepAspect ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Keep proportions (circles stay round)</label></div>`;
+  }
   if (one) h += `<div class="field"><label>Layer order</label><div class="row"><button type="button" data-lact="back" title="Send to back">⤓ Back</button><button type="button" data-lact="down" title="Move back one">↓</button><button type="button" data-lact="up" title="Move forward one">↑</button><button type="button" data-lact="front" title="Bring to front">⤒ Front</button></div></div>`;
   // Align always works (against the canvas with one thing selected,
   // against the selection's own bounding box with several); distribute
@@ -1092,7 +1110,10 @@ function renderProps() {
     const variant = one.variant || 'dialogue';
     h += variant === 'toast'
       ? `<div class="field"><div class="scriptbox">Callable from any script: <code>voltNotify(${jstr(one.name || '')}, "New text")</code></div></div>`
-      : `<div class="field"><div class="scriptbox">Callable from any script: <code>voltShowDialogue(${jstr(one.name || '')}, "New text", "Speaker")</code>, <code>voltHideDialogue(...)</code></div></div>`;
+      : selectField('Text appears', 'reveal', one.reveal, [['', 'All at once'], ['type', 'Typewriter (letter by letter)']])
+        + (one.reveal === 'type' ? `<div class="field"><label>Typing speed (letters per second)</label><input type="number" min="1" max="400" data-f="typeSpeed" value="${one.typeSpeed || 40}"></div>` : '')
+        + `<div class="field"><label><input type="checkbox" data-fchk="waitForPlayer" ${one.waitForPlayer ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Wait for the player (Enter / Space / click / controller A) before continuing</label></div>`
+        + `<div class="field"><div class="scriptbox">Callable from any script: <code>voltShowDialogue(${jstr(one.name || '')}, "New text", "Speaker")</code>, <code>voltHideDialogue(...)</code>. In a Volt script, <code># await voltShowDialogue(...)</code> waits until the line is done${one.waitForPlayer ? ' and the player continues' : ''} - put several in a row for a conversation.</div></div>`;
   }
   if (one && one.kind === 'tracker') {
     h += `<div class="field"><div class="scriptbox">Callable from any script: <code>voltSetTracker(${jstr(one.name || '')}, ${(one.variant || 'text') === 'bar' ? '75' : '"3 / 5 keys"'})</code></div></div>`;
@@ -1249,6 +1270,61 @@ function renderProps() {
   box.innerHTML = h;
   wireProps(els, one);
 }
+const DIALOGUE_RUNTIME = `function voltShowDialogue(n, text, speaker) {
+  var e = __voltUiEl(n); if (!e) return Promise.resolve();
+  if (e.__voltDlgEnd) e.__voltDlgEnd();
+  if (speaker != null && e.__voltSpeakerEl) { e.__voltSpeakerEl.textContent = speaker; e.__voltSpeakerEl.style.display = speaker ? '' : 'none'; }
+  var tx = e.__voltTextEl, full = text != null ? String(text) : (tx ? tx.textContent : '');
+  var cps = Number(e.dataset.typeSpeed) || 0, wait = e.dataset.advance === '1', nx = e.__voltNextEl;
+  e.style.display = '';
+  return new Promise(function (resolve) {
+    var i = cps > 0 ? 0 : full.length, timer = 0, raf = 0, done = false, prevA = true;
+    function paint() { if (tx) tx.textContent = full.slice(0, i); }
+    function end() { if (done) return; done = true; clearInterval(timer); cancelAnimationFrame(raf); window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', advance, true); if (nx) nx.style.visibility = 'hidden'; e.__voltDlgEnd = null; resolve(); }
+    function typed() { clearInterval(timer); i = full.length; paint(); if (nx) nx.style.visibility = wait ? 'visible' : 'hidden'; if (!wait) end(); }
+    function advance() { if (i < full.length) typed(); else if (wait) end(); }
+    function onKey(ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); advance(); } }
+    function pad() { var gp = navigator.getGamepads ? [].slice.call(navigator.getGamepads()).filter(Boolean)[0] : null; var a = !!(gp && gp.buttons[0] && gp.buttons[0].pressed); if (a && !prevA) advance(); prevA = a; if (!done) raf = requestAnimationFrame(pad); }
+    e.__voltDlgEnd = end;
+    if (nx) nx.style.visibility = 'hidden';
+    paint();
+    if (cps > 0 && full.length) timer = setInterval(function () { i++; paint(); if (i >= full.length) typed(); }, 1000 / cps); else typed();
+    if (!done) setTimeout(function () { if (done) return; window.addEventListener('keydown', onKey, true); window.addEventListener('pointerdown', advance, true); raf = requestAnimationFrame(pad); }, 0);
+  });
+}
+function voltHideDialogue(n) { var e = __voltUiEl(n); if (!e) return; if (e.__voltDlgEnd) e.__voltDlgEnd(); e.style.display = 'none'; }`;
+// Keyboard arrows / controller D-pad + left stick move focus between the
+// buttons of whichever popup screen (pause menu, inventory...) is open and
+// Enter/Space/controller A presses the focused one. Only active while such a
+// screen is open, so the same keys still drive the game the rest of the time.
+const NAV_RUNTIME = `(function () {
+  if (window.__voltUiNav) return; window.__voltUiNav = true;
+  var st = document.createElement('style'); st.textContent = '#volt-ui-layer button:focus-visible{outline:3px solid #fff;outline-offset:3px;box-shadow:0 0 0 6px rgba(0,0,0,.55)}'; document.head.appendChild(st);
+  function menus() { var L = document.getElementById('volt-ui-layer'); return L ? [].filter.call(L.children, function (c) { return c.id.indexOf('ui_screen_') === 0 && c.style.pointerEvents === 'auto' && c.style.display !== 'none'; }) : []; }
+  function targets() { var out = []; menus().forEach(function (m) { [].forEach.call(m.querySelectorAll('button'), function (b) { var r = b.getBoundingClientRect(); if (r.width && r.height) out.push(b); }); }); return out; }
+  function move(dx, dy) {
+    var bs = targets(); if (!bs.length) return;
+    var cur = document.activeElement; if (bs.indexOf(cur) < 0) { bs[0].focus(); return; }
+    var r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, best = null, bd = Infinity;
+    bs.forEach(function (b) { if (b === cur) return; var q = b.getBoundingClientRect(), x = q.left + q.width / 2 - cx, y = q.top + q.height / 2 - cy, along = dx ? x * dx : y * dy; if (along <= 1) return; var d = along + 2 * (dx ? Math.abs(y) : Math.abs(x)); if (d < bd) { bd = d; best = b; } });
+    if (best) best.focus();
+  }
+  var DIRS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+  window.addEventListener('keydown', function (e) { var d = DIRS[e.key]; if (!d || !menus().length) return; e.preventDefault(); e.stopPropagation(); move(d[0], d[1]); }, true);
+  var prevDir = '', prevA = false, last = 0;
+  (function poll(t) {
+    var gp = navigator.getGamepads ? [].slice.call(navigator.getGamepads()).filter(Boolean)[0] : null;
+    if (gp && menus().length) {
+      var b = function (i) { return !!(gp.buttons[i] && gp.buttons[i].pressed); }, ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+      var dir = (b(12) || ay < -0.6) ? [0, -1] : (b(13) || ay > 0.6) ? [0, 1] : (b(14) || ax < -0.6) ? [-1, 0] : (b(15) || ax > 0.6) ? [1, 0] : null;
+      var key = dir ? dir.join() : '';
+      if (key && (key !== prevDir || t - last > 250)) { move(dir[0], dir[1]); last = t; }
+      prevDir = key;
+      var a = b(0); if (a && !prevA && targets().indexOf(document.activeElement) >= 0) document.activeElement.click(); prevA = a;
+    }
+    requestAnimationFrame(poll);
+  })(0);
+})();`;
 const STRING_FIELDS = new Set(['hoverBg', 'hoverColor', 'outlineColor', 'fontCustom', 'tooltip', 'alt', 'ariaLabel']);
 function wireProps(els, one) {
   const box = $('#detailBox');
@@ -1288,6 +1364,10 @@ function wireProps(els, one) {
       renderStage(); renderLayers(); renderProps(); commit(); persist();
     });
   });
+  box.querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => {
+    for (const e of els) { if (b.dataset.anchor === 'tl') delete e.anchor; else e.anchor = b.dataset.anchor; }
+    renderProps(); renderStage(); commit(); persist();
+  }));
   box.querySelectorAll('[data-f8]').forEach((inp) => {
     inp.addEventListener('change', () => {
       const f = inp.dataset.f8;
@@ -1645,8 +1725,33 @@ function shapeClipFor(type) {
     default: return '';
   }
 }
-function styleFor(el) {
-  let s = `position:absolute;left:${round1(el.x)}%;top:${round1(el.y)}%;width:${round1(el.w)}%;height:${round1(el.h)}%;box-sizing:border-box;`;
+// Where a piece sits when the real window isn't the shape it was designed
+// at (Roblox AnchorPoint / Godot anchors / Framer pinning). The editor
+// always shows the design size, where every option looks the same; this
+// only changes the generated CSS. Default (top-left, scale with screen) is
+// the original left/top/width/height-in-% output, unchanged.
+//   anchor: tl t tr / l c r / bl b br - which edge(s) it's measured from
+//   sizeMode 'fixed': keep the designed pixel size instead of scaling
+//   keepAspect: scale with the width only, so circles stay circles
+const ANCHORS = ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'];
+function positionStyleFor(el, scr) {
+  const W = (scr && scr.canvasW) || 1280, H = (scr && scr.canvasH) || 720;
+  const a = ANCHORS.includes(el.anchor) ? el.anchor : 'tl';
+  const col = a.endsWith('l') ? 'l' : a.endsWith('r') ? 'r' : 'c';
+  const row = a.startsWith('t') ? 't' : a.startsWith('b') ? 'b' : 'm';
+  const fixed = el.sizeMode === 'fixed';
+  const wpx = Math.round(el.w / 100 * W), hpx = Math.round(el.h / 100 * H);
+  let s = 'position:absolute;';
+  const tx = col === 'c' ? '-50%' : '0', ty = row === 'm' ? '-50%' : '0';
+  s += col === 'l' ? `left:${round1(el.x)}%;` : col === 'r' ? `right:${round1(100 - el.x - el.w)}%;` : `left:${round1(el.x + el.w / 2)}%;`;
+  s += row === 't' ? `top:${round1(el.y)}%;` : row === 'b' ? `bottom:${round1(100 - el.y - el.h)}%;` : `top:${round1(el.y + el.h / 2)}%;`;
+  s += fixed ? `width:${wpx}px;` : `width:${round1(el.w)}%;`;
+  s += fixed ? `height:${hpx}px;` : el.keepAspect ? `height:auto;aspect-ratio:${wpx} / ${hpx};` : `height:${round1(el.h)}%;`;
+  if (tx !== '0' || ty !== '0') s += `translate:${tx} ${ty};`;
+  return s + 'box-sizing:border-box;';
+}
+function styleFor(el, scr) {
+  let s = positionStyleFor(el, scr || ui);
   if (isMediaKind(el.kind)) return s + `border-radius:${Math.max(0, Number(el.radius) || 0)}px;object-fit:cover;` + extraStyleFor(el);
   const holo = !!holoClassFor(el);
   const bg = holo ? '' : `background:${bgValueFor(el)};`;
@@ -1707,8 +1812,12 @@ function genVoltLines() {
     lines.push("# function voltShowPrompt(n) { var e = __voltUiEl(n); if (e) e.style.display = ''; }");
     lines.push("# function voltHidePrompt(n) { var e = __voltUiEl(n); if (e) e.style.display = 'none'; }");
     lines.push("# function voltTogglePrompt(n) { var e = __voltUiEl(n); if (e) e.style.display = (e.style.display === 'none' ? '' : 'none'); }");
-    lines.push("# function voltShowDialogue(n, text, speaker) { var e = __voltUiEl(n); if (!e) return; if (text != null && e.__voltTextEl) e.__voltTextEl.textContent = text; if (speaker != null && e.__voltSpeakerEl) e.__voltSpeakerEl.textContent = speaker; e.style.display = ''; }");
-    lines.push("# function voltHideDialogue(n) { var e = __voltUiEl(n); if (e) e.style.display = 'none'; }");
+    // voltShowDialogue returns a Promise: it resolves once the text has
+    // finished typing out, or - with "wait for the player" on - once the
+    // player presses Enter/Space, clicks/taps or presses controller A (the
+    // first press while it's still typing just shows the rest), so a script
+    // can `await` one line after another at the player's own pace.
+    for (const l of DIALOGUE_RUNTIME.split('\n')) lines.push('# ' + l);
     lines.push("# function voltNotify(n, text, ms) { var e = __voltUiEl(n); if (!e) return; if (text != null && e.__voltTextEl) e.__voltTextEl.textContent = text; e.style.display = ''; clearTimeout(e.__voltUiTimer); var dur = (ms != null ? ms : (Number(e.dataset.duration) || 2600)); e.__voltUiTimer = setTimeout(function () { e.style.display = 'none'; }, dur); }");
     lines.push("# function voltSetTracker(n, value) { var e = __voltUiEl(n); if (!e) return; if (e.__voltFillEl) { var v2 = Math.max(0, Math.min(100, Number(value) || 0)); e.__voltFillEl.style.width = v2 + '%'; if (e.__voltLabelEl) e.__voltLabelEl.textContent = Math.round(v2) + '%'; } else { e.textContent = String(value); } }");
   }
@@ -1722,6 +1831,9 @@ function genVoltLines() {
   const game = doc.target !== 'website';
   const root = game ? "document.getElementById('volt-ui-layer')" : 'document.body';
   if (game) lines.push("# (() => { if (!document.getElementById('volt-ui-layer')) { const L = document.createElement('div'); L.id = 'volt-ui-layer'; L.style.cssText = 'position:fixed;inset:0;z-index:1000;pointer-events:none'; document.body.appendChild(L); } })();");
+  if (game && multi && doc.screens.some((sc) => !sc.visibleAtStart && sc.elements.some((el) => el.kind === 'button'))) {
+    for (const l of NAV_RUNTIME.split('\n')) lines.push('# ' + l);
+  }
   for (const s of doc.screens) {
     const container = multi || !game;
     const target = container ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : root;
@@ -1734,7 +1846,7 @@ function genVoltLines() {
       lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}'; ${root}.appendChild(e); })();`);
     }
     for (const el of s.elements) {
-      const style = styleFor(el);
+      const style = styleFor(el, s);
       const cls = classListFor(el);
       const setClass = cls ? `v.className = ${jstr(cls)}; ` : '';
       // Box and Shape are both just a styled, optionally-labelled div - a
@@ -1754,8 +1866,13 @@ function genVoltLines() {
         const name = el.name || ('Dialogue ' + el.id);
         const variant = el.variant || 'dialogue';
         const extra = 'flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:left;gap:4px;' + (el.startHidden ? 'display:none;' : '');
-        const speakerCode = (variant === 'dialogue' && el.speaker) ? `const sp = document.createElement('div'); sp.style.cssText = 'font-weight:700;opacity:.85'; sp.textContent = ${jstr(el.speaker)}; v.appendChild(sp); v.__voltSpeakerEl = sp; ` : '';
-        const durAttr = variant === 'toast' ? `v.dataset.duration = ${jstr(String(el.toastDuration || 2600))}; ` : '';
+        // The speaker line always exists on a dialogue box (hidden while
+        // empty) so voltShowDialogue(..., speaker) can fill it in later even
+        // when no speaker was set in the editor.
+        const speakerCode = variant === 'dialogue' ? `const sp = document.createElement('div'); sp.style.cssText = ${jstr('font-weight:700;opacity:.85' + (el.speaker ? '' : ';display:none'))}; sp.textContent = ${jstr(el.speaker || '')}; v.appendChild(sp); v.__voltSpeakerEl = sp; ` : '';
+        let durAttr = variant === 'toast' ? `v.dataset.duration = ${jstr(String(el.toastDuration || 2600))}; ` : '';
+        if (variant === 'dialogue' && el.reveal === 'type') durAttr += `v.dataset.typeSpeed = ${jstr(String(clamp(Number(el.typeSpeed) || 40, 1, 400)))}; `;
+        if (variant === 'dialogue' && el.waitForPlayer) durAttr += `v.dataset.advance = '1'; const nx = document.createElement('div'); nx.textContent = '\u25BC'; nx.style.cssText = 'position:absolute;right:12px;bottom:8px;font-size:.75em;opacity:.8;visibility:hidden'; v.appendChild(nx); v.__voltNextEl = nx; `;
         lines.push(`# window.__voltUiElMap[${jstr(name)}] = ${el.id};`);
         lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; ${durAttr}${speakerCode}const b = document.createElement('div'); b.textContent = ${jstr(el.text || '')}; v.appendChild(b); v.__voltTextEl = b;${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
