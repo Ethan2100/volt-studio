@@ -1,8 +1,8 @@
 {
   "name": "ai-assistant",
   "type": "panel",
-  "version": "1.1.0",
-  "description": "Jolt, a small AI assistant built into Volt Studio: it writes a simple one-page Volt website from a name and a short description. It runs entirely on your computer - a small (about 1.1GB) language model is downloaded once, the first time you use it, and every generation after that happens locally with no internet connection needed and nothing sent anywhere. It's intentionally scoped to simple one-page sites (a welcome message, an about line, and a small second section) rather than full programs: a model this small can't reliably write free-form code, so what it writes is checked against Volt's own grammar as it generates, guaranteeing valid syntax every time. \"Insert into game\" drops the generated code into your game file the same way UI Maker does.",
+  "version": "1.2.0",
+  "description": "Jolt, Volt Studio's small offline AI assistant - a chat panel, not just a one-shot form. It runs entirely on your computer: a small (about 1.1GB) language model is downloaded once, and every conversation after that happens locally with no internet connection needed and nothing sent anywhere. Every reply is grounded in Volt's own example programs (the real .volt files bundled with this app) and in your currently open file, so it answers from real syntax rather than guessing. Plain questions get a short, grounded text answer. A request to build something still goes through the same grammar-constrained generation as before - a model this small can't reliably write free-form code, so Volt syntax it writes is checked against a real grammar as it generates, guaranteeing valid output every time. \"Insert into my game\" drops the generated code into your game file the same way UI Maker does.",
   "panel": {
     "entry": "index.html",
     "title": "Jolt"

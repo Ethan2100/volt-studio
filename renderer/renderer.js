@@ -1277,6 +1277,12 @@ window.addEventListener('message', (ev) => {
       api.aiGenerate(String(m.name || ''), String(m.description || ''))
         .then((result) => reply({ type: 'aiGenerated', req: m.req, ...result }));
       break;
+    case 'aiChat': {
+      const projectSource = state.entryDoc?.cm.getValue() || editor.getValue() || '';
+      api.aiChat(Array.isArray(m.history) ? m.history : [], String(m.message || ''), projectSource)
+        .then((result) => reply({ type: 'aiChatReply', req: m.req, ...result }));
+      break;
+    }
     case 'openScript': openWorldStudioScript(entry, m, reply); break;
     // A panel (World Studio's model import, a future UI editor's image
     // import) hands over raw bytes it already read with its own file

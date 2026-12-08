@@ -21,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const os = require('os');
+const corpus = require('./corpus.js');
 
 const MODEL_FILE = 'qwen2.5-1.5b-instruct-q4_k_m.gguf';
 const MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf';
@@ -86,6 +87,178 @@ function injectKnownValues(voltSource, { name }) {
   const n = String(name || '').trim().slice(0, 60) || 'My Site';
   const escaped = n.replace(/"/g, "'");
   return voltSource.replace(/^title\s+"[^"]*"\s*$/m, `title "${escaped}"`);
+}
+
+// --- Chat mode -------------------------------------------------------
+//
+// Jolt is conversational (see plugins/ai-assistant/index.html), but code
+// it hands back is still generated on the same "short lease" as the
+// original one-shot form: grammar-constrained decoding, never free text.
+// What chat mode adds on top:
+//  - RAG grounding: every reply (code or plain chat) is given a few real
+//    Volt programs pulled live from this repo's own examples/ and
+//    plugins/ directories (ai/corpus.js), picked by keyword overlap with
+//    what the user just asked. That's the "ridiculous amount of
+//    programs" teaching it real syntax by example, not just rules.
+//  - User-data grounding: the panel sends the currently-open document's
+//    source as context, so Jolt can talk about (and build on top of)
+//    the user's actual project, not just generic one-page sites.
+//  - A slightly wider, but still fully enumerable, grammar (see
+//    buildGrammarV2 below) - one new optional slot (a button), not an
+//    open-ended "write whatever" loop.
+// Plain chat replies (no code requested) use no grammar at all, since
+// they're never inserted into the user's program - but they're still
+// bounded (short maxTokens, low temperature, grounded in real examples)
+// rather than a fully open-ended chatbot.
+
+const PROJECT_EXCERPT_MAX_CHARS = 900;
+const RAG_SNIPPETS_PER_TURN = 2;
+const HISTORY_TURNS_KEPT = 4; // user+assistant pairs
+
+function buildGrammarV2() {
+  // Same core template as buildGrammar(), plus one optional, fixed-shape
+  // slot (a button with a single canned print in its body). Still zero
+  // open loops - "cta" either appears once or not at all, so there's
+  // nothing for grammar-constrained decoding to repeat into a collapse.
+  const colorAlt = VALID_COLORS.map((c) => `"${c}"`).join('|');
+  return [
+    'root       ::= "#html\\n" "background.color = " color "\\n" "text.color = " color "\\n" "title " shorttext "\\n" "print " medtext "\\n" "heading " shorttext "\\n" item item cta?',
+    'item       ::= "print " medtext "\\n"',
+    'cta        ::= "button " shorttext " {\\n  print " medtext "\\n}\\n"',
+    `color      ::= "\\"" ("#" [0-9a-fA-F]{3,6} | (${colorAlt})) "\\""`,
+    "shorttext  ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,40} \"\\\"\"",
+    "medtext    ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,140} \"\\\"\"",
+  ].join('\n');
+}
+
+// Decides whether a chat message is asking Jolt to produce/insert code
+// (which must go through the grammar) or is a plain question/remark
+// (which gets an ungrammared, bounded text reply - never inserted
+// anywhere, so it doesn't need to be syntactically valid Volt).
+function classifyIntent(message) {
+  const m = String(message || '').toLowerCase();
+  return /\b(make|build|create|write|generate|insert|put together|code (me|for|up)|a (page|site|website) for)\b/.test(m)
+    ? 'code'
+    : 'chat';
+}
+
+// Best-effort extraction of a proper name/title from a free-text chat
+// message, e.g. 'make a site for "Cuppa Joy"' or 'build one called Ember
+// Coffee'. Code generation refuses to guess a name outright (that's the
+// "class" placeholder bug from the form flow, and in chat there's no
+// dedicated name field to fall back on) - if nothing can be confidently
+// extracted, chat() below asks the user instead of inventing one.
+function extractNameFromMessage(message) {
+  const m = String(message || '');
+  const quoted = m.match(/["“]([^"”]{2,60})["”]/);
+  if (quoted) return quoted[1].trim();
+  // Stop at a connective word like "and"/"for" only when it's NOT itself
+  // leading into another capitalized word - that lets a real multi-word
+  // name like "Ember and Oak" survive, while "call it Ember and make it
+  // cozy" still stops at "and" (followed by a lowercase verb).
+  const called = m.match(/\b(?:call(?:ed)?|name[d]?)\s+(?:it\s+)?([A-Z][A-Za-z0-9' -]{1,40}?)(?=[.,!?]|\s+(?:and|that|which|for|with)(?!\s+[A-Z])\b|$)/);
+  if (called) return called[1].trim();
+  return null;
+}
+
+function buildGroundingBlock(ragExamples, projectExcerpt) {
+  // Each piece of grounding is wrapped in its own fenced code block. Found
+  // through real testing: without a clear fence, this model can blur the
+  // line between "here is some context" and "here is the conversation so
+  // far" - in one live run it described a chat greeting as if it were a
+  // line from the user's file. A fenced block it was never trained to
+  // treat as a question reads much more clearly as "this is data".
+  let block = '';
+  if (ragExamples && ragExamples.length) {
+    block += '\n\nReal Volt programs for reference (style/syntax only - write new, original content, never copy these verbatim):\n';
+    for (const ex of ragExamples) {
+      block += `\n// from ${ex.path}\n\`\`\`\n${ex.snippet}\n\`\`\`\n`;
+    }
+  }
+  if (projectExcerpt) {
+    block += `\n\nThe user's currently open Volt file (for context - they may be asking about this):\n\`\`\`\n${projectExcerpt}\n\`\`\`\n`;
+  }
+  return block;
+}
+
+// IMPORTANT, found through real testing (not guessed): this model follows
+// context placed in the USER turn far more reliably than the same text
+// placed in the system prompt. With the open-file excerpt in the system
+// prompt, asking "what does my current file do?" got "I don't have any
+// file to analyze" - moved into the user turn with no other change, the
+// same question got a correct, specific answer. So the system prompt
+// stays short and purely instructional; grounding (RAG examples, the
+// open file) rides in the user turn, right next to the question it's
+// meant to answer.
+function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt }) {
+  const recent = (history || []).slice(-HISTORY_TURNS_KEPT * 2);
+  const transcript = recent.map((t) => `${t.role === 'user' ? 'User' : 'Jolt'}: ${t.text}`).join('\n');
+  const system = "You are Jolt, Volt Studio's small offline AI assistant. You only discuss Volt (this app's own programming language) and the user's open project. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing.";
+  const grounding = buildGroundingBlock(ragExamples, projectExcerpt);
+  const user = `${grounding ? grounding.trim() + '\n\n' : ''}${transcript ? 'Conversation so far:\n' + transcript + '\n\n' : ''}Question: ${message}`;
+  return { system, user };
+}
+
+async function chatAnswer(runtime, { history, message, ragExamples, projectExcerpt }) {
+  const { system, user } = buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt });
+  const threads = Math.max(1, Math.min(4, os.cpus().length));
+  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  try {
+    const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
+    const raw = await session.prompt(user, { systemPrompt: system, maxTokens: 220, temperature: 0.4 });
+    return raw.trim();
+  } finally {
+    await context.dispose();
+  }
+}
+
+async function generateChatCode(runtime, { name, description, ragExamples }, temperature) {
+  const threads = Math.max(1, Math.min(4, os.cpus().length));
+  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  try {
+    const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
+    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildGrammarV2() });
+    const system = buildSystemPrompt() + buildGroundingBlock(ragExamples, null);
+    const raw = await session.prompt(buildUserPrompt({ name, description }), {
+      systemPrompt: system,
+      maxTokens: 400,
+      grammar,
+      temperature,
+    });
+    return injectKnownValues(raw.trim(), { name });
+  } finally {
+    await context.dispose();
+  }
+}
+
+// The single entry point the chat UI calls. Returns one of:
+//   { type: 'ask',  text }          - Jolt needs a name before it can build
+//   { type: 'chat', text }          - a plain conversational reply
+//   { type: 'code', text, code }    - a reply plus Volt source to insert
+async function chat({ userDataPath, history, message, projectSource }) {
+  if (!isModelDownloaded(userDataPath)) {
+    throw new Error('The AI assistant has not been downloaded yet.');
+  }
+  const modelPath = getModelPath(userDataPath);
+  const runtime = await getRuntime(modelPath);
+  const ragExamples = corpus.retrieveExamples(message, RAG_SNIPPETS_PER_TURN);
+  const projectExcerpt = String(projectSource || '').slice(-PROJECT_EXCERPT_MAX_CHARS);
+
+  if (classifyIntent(message) === 'code') {
+    const name = extractNameFromMessage(message);
+    if (!name) {
+      return { type: 'ask', text: "What should I call it, and describe it in a line? (e.g. \"Cuppa Joy\" - a cozy neighborhood coffee shop)" };
+    }
+    const first = await generateChatCode(runtime, { name, description: message, ragExamples }, 0.6);
+    const code = looksDegenerate(first)
+      ? (await generateChatCode(runtime, { name, description: message, ragExamples }, 0.9))
+      : first;
+    const final = looksDegenerate(code) ? first : code;
+    return { type: 'code', text: `Here's "${name}" - want me to insert it into your game?`, code: final };
+  }
+
+  const text = await chatAnswer(runtime, { history, message, ragExamples, projectExcerpt });
+  return { type: 'chat', text };
 }
 
 let runtimeCache = null; // { modelPath, promise } - the model is loaded once and reused
@@ -220,4 +393,10 @@ module.exports = {
   looksDegenerate,
   generateSite,
   downloadModel,
+  buildGrammarV2,
+  classifyIntent,
+  extractNameFromMessage,
+  buildGroundingBlock,
+  buildChatAnswerPrompt,
+  chat,
 };

@@ -31,49 +31,41 @@ pre{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-s
 #toast.err{border-color:var(--danger);color:#ffb3bf}
 .spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line2);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+#chatLog{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:9px 11px;border-radius:10px;font-size:13px;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:var(--accent2);color:#07131f}
+.msg.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--line)}
+.msg.assistant pre{margin:8px 0 0}
+.msg .actions{margin-top:8px;display:flex;gap:8px}
+.msg .actions button{padding:5px 10px;font-size:12px}
+#inputBar{flex:none;padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:8px}
+#chatInput{flex:1;resize:none}
 </style>
 </head>
 <body>
 <header>
   <h1>Jolt</h1>
-  <p>Describe a simple one-page site and it writes real Volt code - runs entirely on your computer, no account or internet needed after the first download.</p>
+  <p>Volt Studio's offline AI assistant - ask about Volt, or ask it to build something. Grounded in Volt's own example programs and your open file. Runs entirely on this computer.</p>
 </header>
-<main>
 
-  <div id="downloadCard" class="card" style="display:none">
-    <div class="muted" style="margin-bottom:8px">The assistant's model (about 1.1GB) hasn't been downloaded yet. This happens once - after that, everything runs offline on this computer.</div>
-    <button class="primary" id="btnDownload">Download Jolt (~1.1GB)</button>
-    <div id="progWrap">
-      <div id="progBar"><div id="progFill"></div></div>
-      <div id="progLabel">Starting download...</div>
-    </div>
+<div id="downloadCard" class="card" style="display:none;margin:16px">
+  <div class="muted" style="margin-bottom:8px">Jolt's model (about 1.1GB) hasn't been downloaded yet. This happens once - after that, every conversation runs offline on this computer.</div>
+  <button class="primary" id="btnDownload">Download Jolt (~1.1GB)</button>
+  <div id="progWrap">
+    <div id="progBar"><div id="progFill"></div></div>
+    <div id="progLabel">Starting download...</div>
   </div>
+</div>
 
-  <div id="formCard" class="card" style="display:none">
-    <label>Site name</label>
-    <input id="inName" placeholder="e.g. Ember &amp; Oak">
-    <div style="height:10px"></div>
-    <label>What is it?</label>
-    <textarea id="inDesc" rows="2" placeholder="e.g. a cozy coffee shop with a warm, earthy feel"></textarea>
-    <div style="height:12px"></div>
-    <button class="primary" id="btnGenerate">Generate</button>
+<div id="chatCard" style="display:none;flex:1;overflow:hidden;flex-direction:column">
+  <div id="chatLog"></div>
+  <div id="inputBar">
+    <textarea id="chatInput" rows="2" placeholder="Ask about Volt, or tell Jolt what to build..."></textarea>
+    <button class="primary" id="btnSend">Send</button>
   </div>
+</div>
 
-  <div id="resultCard" class="card" style="display:none">
-    <label>Generated Volt code</label>
-    <pre id="resultCode"></pre>
-    <div class="row" style="margin-top:10px">
-      <button class="primary" id="btnInsert">Use this as my program</button>
-      <button id="btnRegenerate">Regenerate</button>
-    </div>
-    <div id="confirmRow" class="row" style="margin-top:10px;display:none">
-      <span class="muted" style="align-self:center;flex:1">This replaces everything in the current file - undo (Ctrl+Z) brings it back.</span>
-      <button class="primary" id="btnConfirmInsert">Replace it</button>
-      <button id="btnCancelInsert">Cancel</button>
-    </div>
-  </div>
-
-</main>
 <div id="toast"></div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -104,14 +96,19 @@ window.addEventListener('message', (e) => {
   }
 });
 
+let greeted = false;
 async function checkStatus() {
   const status = await ask('aiStatus');
   if (status.downloaded) {
     $('downloadCard').style.display = 'none';
-    $('formCard').style.display = 'block';
+    $('chatCard').style.display = 'flex';
+    if (!greeted) {
+      greeted = true;
+      addAssistantMessage({ type: 'chat', text: "Hey, I'm Jolt. Ask me about Volt, or tell me what to build (e.g. \"make a site for Cuppa Joy, a cozy coffee shop\")." }, true);
+    }
   } else {
     $('downloadCard').style.display = 'block';
-    $('formCard').style.display = 'none';
+    $('chatCard').style.display = 'none';
   }
 }
 
@@ -130,40 +127,94 @@ $('btnDownload').addEventListener('click', async () => {
   }
 });
 
-let lastCode = '';
-async function generate() {
-  const name = $('inName').value.trim();
-  const description = $('inDesc').value.trim();
-  if (!name) { toast('Give the site a name first.', true); return; }
-  $('btnGenerate').disabled = true;
-  $('btnGenerate').innerHTML = '<span class="spinner"></span>Generating...';
-  $('resultCard').style.display = 'none';
-  const result = await ask('aiGenerate', { name, description });
-  $('btnGenerate').disabled = false;
-  $('btnGenerate').textContent = 'Generate';
-  if (!result.ok) { toast(result.error || 'Could not generate a site.', true); return; }
-  lastCode = result.code;
-  $('resultCode').textContent = lastCode;
-  $('resultCard').style.display = 'block';
+// Plain { role: 'user'|'assistant', text } pairs, kept small - this is
+// folded into the prompt on the main-process side, not stored anywhere
+// outside this tab's memory.
+let history = [];
+
+function addMessageEl(role, html) {
+  const log = $('chatLog');
+  const el = document.createElement('div');
+  el.className = 'msg ' + role;
+  el.innerHTML = html;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
 }
-$('btnGenerate').addEventListener('click', generate);
-$('btnRegenerate').addEventListener('click', () => { $('confirmRow').style.display = 'none'; generate(); });
-// This writes a whole new, standalone one-page program - not a snippet
-// added to an existing game like UI Maker's pieces are - so it fully
-// replaces the current file's content (the 'replace' message, a single
-// undo step) rather than pasting alongside whatever's already there.
-// The iframe is sandboxed with no native confirm()/alert(), so this asks
-// inline instead of relying on a browser dialog.
-$('btnInsert').addEventListener('click', () => {
-  if (!lastCode) return;
-  $('confirmRow').style.display = 'flex';
-});
-$('btnCancelInsert').addEventListener('click', () => { $('confirmRow').style.display = 'none'; });
-$('btnConfirmInsert').addEventListener('click', () => {
-  if (!lastCode) return;
-  toHost('replace', { code: lastCode });
-  $('confirmRow').style.display = 'none';
-  toast('Your file now has this site - Ctrl+Z undoes it.');
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+}
+
+function addUserMessage(text) {
+  history.push({ role: 'user', text });
+  addMessageEl('user', escapeHtml(text));
+}
+
+// Renders one assistant turn. A 'code' reply gets its own Insert/Cancel
+// controls (full-document replace - Jolt writes whole standalone
+// programs, not snippets - the sandboxed iframe has no native confirm(),
+// hence the inline confirm row instead of a dialog). 'chat' and 'ask'
+// replies are just text and don't touch the editor at all.
+// skipHistory is for the canned opening greeting only - it's UI chrome,
+// not something Jolt actually said, and feeding it back as "history"
+// confused the model in testing (it once described its own greeting as
+// a line from the user's file).
+function addAssistantMessage(result, skipHistory) {
+  if (!skipHistory) history.push({ role: 'assistant', text: result.text || '' });
+  let html = escapeHtml(result.text || '');
+  if (result.type === 'code' && result.code) {
+    html += `<pre>${escapeHtml(result.code)}</pre>`;
+    html += '<div class="actions"><button class="primary" data-act="insert">Insert into my game</button></div>';
+  }
+  const el = addMessageEl('assistant', html);
+  if (result.type === 'code' && result.code) {
+    el.querySelector('[data-act="insert"]').addEventListener('click', () => confirmInsert(el, result.code));
+  }
+}
+
+function confirmInsert(el, code) {
+  const actions = el.querySelector('.actions');
+  actions.innerHTML = '';
+  const warn = document.createElement('span');
+  warn.className = 'muted';
+  warn.style.cssText = 'display:block;margin-bottom:6px';
+  warn.textContent = 'This replaces everything in the current file - undo (Ctrl+Z) brings it back.';
+  actions.appendChild(warn);
+  const row = document.createElement('div');
+  row.className = 'row';
+  const yes = document.createElement('button'); yes.className = 'primary'; yes.textContent = 'Replace it';
+  const no = document.createElement('button'); no.textContent = 'Cancel';
+  yes.addEventListener('click', () => {
+    toHost('replace', { code });
+    actions.innerHTML = '<span class="muted">Inserted - Ctrl+Z undoes it.</span>';
+  });
+  no.addEventListener('click', () => { actions.innerHTML = ''; });
+  row.appendChild(yes); row.appendChild(no);
+  actions.appendChild(row);
+}
+
+async function send() {
+  const input = $('chatInput');
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = '';
+  $('btnSend').disabled = true;
+  addUserMessage(message);
+  const thinking = addMessageEl('assistant', '<span class="spinner"></span>Thinking...');
+  const result = await ask('aiChat', { history: history.slice(0, -1), message });
+  thinking.remove();
+  $('btnSend').disabled = false;
+  if (!result.ok) {
+    toast(result.error || 'Jolt had trouble with that.', true);
+    history.pop(); // the user message we optimistically pushed
+    return;
+  }
+  addAssistantMessage(result);
+}
+$('btnSend').addEventListener('click', send);
+$('chatInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
 
 toHost('hello');

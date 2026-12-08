@@ -459,6 +459,19 @@ ipcMain.handle('ai:generate', async (e, { name, description }) => {
     return { ok: false, error: err.message };
   }
 });
+ipcMain.handle('ai:chat', async (e, { history, message, projectSource }) => {
+  try {
+    const result = await aiAssistant.chat({
+      userDataPath: app.getPath('userData'),
+      history,
+      message,
+      projectSource,
+    });
+    return { ok: true, ...result };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 
 // ---------------------------------------------------------------------
 //  Plugins / addons

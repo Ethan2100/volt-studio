@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('volt', {
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiDownload: () => ipcRenderer.invoke('ai:download'),
   aiGenerate: (name, description) => ipcRenderer.invoke('ai:generate', { name, description }),
+  aiChat: (history, message, projectSource) => ipcRenderer.invoke('ai:chat', { history, message, projectSource }),
   onAiDownloadProgress: on('ai:downloadProgress'),
 
   onConsole: on('console'),
