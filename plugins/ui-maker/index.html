@@ -43,6 +43,9 @@ header b span{color:var(--accent)}
 .el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .el .ph{color:var(--muted);font-size:11px;pointer-events:none}
 #marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
+.guide{position:absolute;pointer-events:none;z-index:5}
+.guide.guideV{top:0;bottom:0;border-left:1px dashed #ff6ec7}
+.guide.guideH{left:0;right:0;border-top:1px dashed #ff6ec7}
 .el video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 /* Holographic background presets - shown here too so the stage preview matches
    the generated game; the same two rules are injected into the compiled game's
@@ -477,6 +480,10 @@ function renderStage() {
     d.dataset.id = el.id;
     d.style.left = el.x + '%'; d.style.top = el.y + '%'; d.style.width = el.w + '%'; d.style.height = el.h + '%';
     d.style.borderRadius = (el.radius || 0) + 'px';
+    // Opacity/rotation/blur/shadow apply the same way to every kind, so
+    // they're appended once here from the same helper styleFor() (codegen)
+    // uses, rather than duplicated per branch below.
+    d.style.cssText += extraStyleFor(el);
     if (el.kind === 'image' || el.kind === 'video') {
       const preview = el.localPreview;
       if (preview) {
@@ -491,7 +498,9 @@ function renderStage() {
       d.style.padding = (el.padding || 0) + 'px';
       d.style.fontSize = (el.fontSize || 16) + 'px';
       d.textContent = el.text || '';
-      if (el.kind === 'button') { d.style.fontWeight = '600'; d.style.boxShadow = '0 2px 0 rgba(0,0,0,.25)'; }
+      // The default button shadow is just a cheap "pressable" cue - skip it
+      // once the user has picked a real shadow preset of their own.
+      if (el.kind === 'button') { d.style.fontWeight = '600'; if (!shadowValueFor(el)) d.style.boxShadow = '0 2px 0 rgba(0,0,0,.25)'; }
       if (el.kind === 'shape') {
         const clip = shapeClipFor(el.shapeType);
         if (clip === 'circle') d.style.borderRadius = '50%';
@@ -512,6 +521,49 @@ function stagePoint(e) {
   const r = stage.getBoundingClientRect();
   return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
 }
+// Smart alignment guides while dragging - snaps the element being moved
+// (the first one in the drag, if several are selected together) to the
+// edges/centres of every OTHER piece on the same screen, plus the canvas's
+// own edges and centre, whenever it comes within SNAP_PCT of lining up.
+// Returns the small correction to add to the proposed dx/dy (0 if nothing
+// snapped) and which guide line(s), if any, to draw.
+const SNAP_PCT = 0.8;
+function snapMove(drag, dxPct, dyPct) {
+  const out = { dx: 0, dy: 0, x: null, y: null };
+  if (!drag.origin.length) return out;
+  const primary = drag.origin[0];
+  const movingIds = new Set(drag.origin.map((o) => o.el.id));
+  const xs = [0, 50, 100], ys = [0, 50, 100];
+  for (const other of ui.elements) {
+    if (movingIds.has(other.id)) continue;
+    xs.push(other.x, other.x + other.w, other.x + other.w / 2);
+    ys.push(other.y, other.y + other.h, other.y + other.h / 2);
+  }
+  const left = primary.x + dxPct, right = left + primary.el.w, cx = left + primary.el.w / 2;
+  let bestX = null;
+  for (const cand of xs) for (const edge of [left, cx, right]) {
+    const d = cand - edge;
+    if (Math.abs(d) <= SNAP_PCT && (bestX === null || Math.abs(d) < Math.abs(bestX.d))) bestX = { d, cand };
+  }
+  if (bestX) { out.dx = bestX.d; out.x = bestX.cand; }
+  const top = primary.y + dyPct, bottom = top + primary.el.h, cy = top + primary.el.h / 2;
+  let bestY = null;
+  for (const cand of ys) for (const edge of [top, cy, bottom]) {
+    const d = cand - edge;
+    if (Math.abs(d) <= SNAP_PCT && (bestY === null || Math.abs(d) < Math.abs(bestY.d))) bestY = { d, cand };
+  }
+  if (bestY) { out.dy = bestY.d; out.y = bestY.cand; }
+  return out;
+}
+// renderStage() clears #stage's innerHTML on every call, so these dashed
+// guide lines are just re-added fresh after it - nothing to clean up once
+// the drag ends, since the next ordinary renderStage() (on pointerup) just
+// won't include them.
+function renderGuides(guides) {
+  const stage = $('#stage');
+  if (guides.x != null) { const g = document.createElement('div'); g.className = 'guide guideV'; g.style.left = guides.x + '%'; stage.appendChild(g); }
+  if (guides.y != null) { const g = document.createElement('div'); g.className = 'guide guideH'; g.style.top = guides.y + '%'; stage.appendChild(g); }
+}
 $('#stage').addEventListener('pointerdown', (e) => {
   const handleId = e.target.dataset.resize;
   const elDiv = e.target.closest('.el');
@@ -525,8 +577,12 @@ $('#stage').addEventListener('pointerdown', (e) => {
   }
   if (elDiv) {
     const id = Number(elDiv.dataset.id);
+    const clicked = ui.elements.find((x) => x.id === id);
     if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); }
-    else if (!sel.has(id)) sel = new Set([id]);
+    // An ordinary click on a grouped piece selects its whole group, like a
+    // real design tool's group - shift-click above still lets you pick out
+    // one member of a group on its own when you need to.
+    else if (!sel.has(id)) sel = (clicked && clicked.groupId != null) ? new Set(ui.elements.filter((x) => x.groupId === clicked.groupId).map((x) => x.id)) : new Set([id]);
     renderAll();
     const origin = [...sel].map((i) => ui.elements.find((x) => x.id === i)).filter(Boolean).map((el) => ({ el, x: el.x, y: el.y }));
     drag = { type: 'move', origin, startX: p.x, startY: p.y };
@@ -542,9 +598,12 @@ $('#stage').addEventListener('pointermove', (e) => {
   if (!drag) return;
   const p = stagePoint(e);
   if (drag.type === 'move') {
-    const dxPct = (p.x - drag.startX) / ui.canvasW * 100, dyPct = (p.y - drag.startY) / ui.canvasH * 100;
+    let dxPct = (p.x - drag.startX) / ui.canvasW * 100, dyPct = (p.y - drag.startY) / ui.canvasH * 100;
+    const guides = snapMove(drag, dxPct, dyPct);
+    dxPct += guides.dx; dyPct += guides.dy;
     for (const o of drag.origin) { o.el.x = clamp(o.x + dxPct, 0, 100 - o.el.w); o.el.y = clamp(o.y + dyPct, 0, 100 - o.el.h); }
     renderStage();
+    renderGuides(guides);
   } else if (drag.type === 'resize') {
     const dwPct = (p.x - drag.startX) / ui.canvasW * 100, dhPct = (p.y - drag.startY) / ui.canvasH * 100;
     drag.el.w = clamp(drag.startW + dwPct, 2, 100 - drag.el.x);
@@ -579,6 +638,66 @@ window.addEventListener('keydown', (e) => {
   }
 });
 function deleteSelected() { ui.elements = ui.elements.filter((e) => !sel.has(e.id)); sel = new Set(); renderAll(); commit(); persist(); }
+
+// ---------------------------------------------------------------------
+// Align/distribute/group: with one thing selected, align lines it up
+// against the canvas itself; with several, against the bounding box of
+// the selection (the usual design-tool convention for each case).
+// ---------------------------------------------------------------------
+function boundsOf(list) {
+  return {
+    minX: Math.min(...list.map((e) => e.x)), minY: Math.min(...list.map((e) => e.y)),
+    maxX: Math.max(...list.map((e) => e.x + e.w)), maxY: Math.max(...list.map((e) => e.y + e.h)),
+  };
+}
+function alignSelected(mode) {
+  const list = [...sel].map((id) => ui.elements.find((e) => e.id === id)).filter(Boolean);
+  if (!list.length) return;
+  const ref = list.length > 1 ? boundsOf(list) : { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  const horiz = mode === 'left' || mode === 'hcenter' || mode === 'right';
+  for (const e of list) {
+    if (mode === 'left') e.x = ref.minX;
+    else if (mode === 'hcenter') e.x = ref.minX + (ref.maxX - ref.minX) / 2 - e.w / 2;
+    else if (mode === 'right') e.x = ref.maxX - e.w;
+    else if (mode === 'top') e.y = ref.minY;
+    else if (mode === 'vcenter') e.y = ref.minY + (ref.maxY - ref.minY) / 2 - e.h / 2;
+    else if (mode === 'bottom') e.y = ref.maxY - e.h;
+    if (horiz) e.x = clamp(e.x, 0, 100 - e.w); else e.y = clamp(e.y, 0, 100 - e.h);
+  }
+  renderStage(); renderProps(); commit(); persist();
+}
+// Evens out the GAPS between pieces (not their centres), the usual meaning
+// of "distribute spacing" - the first and last stay put, everything
+// between them gets repositioned.
+function distributeSelected(axis) {
+  const list = [...sel].map((id) => ui.elements.find((e) => e.id === id)).filter(Boolean);
+  if (list.length < 3) return;
+  const key = axis === 'h' ? 'x' : 'y', dim = axis === 'h' ? 'w' : 'h';
+  const sorted = [...list].sort((a, b) => a[key] - b[key]);
+  const first = sorted[0], last = sorted[sorted.length - 1];
+  const totalSpan = (last[key] + last[dim]) - first[key];
+  const totalSize = sorted.reduce((s, e) => s + e[dim], 0);
+  const gap = (totalSpan - totalSize) / (sorted.length - 1);
+  let cursor = first[key] + first[dim] + gap;
+  for (let i = 1; i < sorted.length - 1; i++) { sorted[i][key] = cursor; cursor += sorted[i][dim] + gap; }
+  renderStage(); renderProps(); commit(); persist();
+}
+// A lightweight group: just a shared groupId, not a nested container -
+// clicking any member on the stage (see the pointerdown handler) selects
+// every piece that shares it. Resizing a group isn't supported yet (the
+// resize handle only appears for a single selection); move, delete, and
+// any property applied to a multi-selection all already work on a group
+// exactly as they do on an ad-hoc multi-select.
+function groupSelected() {
+  if (sel.size < 2) return;
+  const gid = uid();
+  for (const id of sel) { const e = ui.elements.find((x) => x.id === id); if (e) e.groupId = gid; }
+  renderAll(); commit(); persist();
+}
+function ungroupSelected() {
+  for (const id of sel) { const e = ui.elements.find((x) => x.id === id); if (e) delete e.groupId; }
+  renderAll(); commit(); persist();
+}
 window.addEventListener('resize', () => renderStage());
 
 // ---------------------------------------------------------------------
@@ -605,7 +724,11 @@ function renderLayers() {
     const id = Number(row.dataset.id);
     row.addEventListener('click', (e) => {
       if (e.target.closest('[data-dir]')) return;
-      if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); } else sel = new Set([id]);
+      if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); }
+      else {
+        const clicked = ui.elements.find((x) => x.id === id);
+        sel = (clicked && clicked.groupId != null) ? new Set(ui.elements.filter((x) => x.groupId === clicked.groupId).map((x) => x.id)) : new Set([id]);
+      }
       renderAll();
     });
     row.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); moveLayer(id, b.dataset.dir); }));
@@ -625,6 +748,18 @@ function renderProps() {
   let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind.charAt(0).toUpperCase() + one.kind.slice(1)}</h3>`;
   if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
   if (one) h += `<div class="field"><label>Layer order</label><div class="row"><button type="button" data-lact="back" title="Send to back">⤓ Back</button><button type="button" data-lact="down" title="Move back one">↓</button><button type="button" data-lact="up" title="Move forward one">↑</button><button type="button" data-lact="front" title="Bring to front">⤒ Front</button></div></div>`;
+  // Align always works (against the canvas with one thing selected,
+  // against the selection's own bounding box with several); distribute
+  // needs at least 3; group needs at least 2; ungroup shows once anything
+  // selected is already part of a group.
+  h += `<div class="field"><label>Align${els.length > 1 ? ' selection' : ' to canvas'}</label><div class="row">
+    <button type="button" data-align="left" title="Align left">⊢</button><button type="button" data-align="hcenter" title="Centre horizontally">⟷</button><button type="button" data-align="right" title="Align right">⊣</button>
+    <button type="button" data-align="top" title="Align top">⊤</button><button type="button" data-align="vcenter" title="Centre vertically">↕</button><button type="button" data-align="bottom" title="Align bottom">⊥</button>
+  </div></div>`;
+  if (els.length >= 3) h += `<div class="field"><label>Distribute spacing</label><div class="row"><button type="button" data-dist="h" title="Even horizontal gaps">⇔ Across</button><button type="button" data-dist="v" title="Even vertical gaps">⇕ Down</button></div></div>`;
+  if (els.length >= 2 || els.some((e) => e.groupId != null)) {
+    h += `<div class="field"><label>Group</label><div class="row">${els.length >= 2 ? '<button type="button" data-act="groupSel">Group</button>' : ''}${els.some((e) => e.groupId != null) ? '<button type="button" data-act="ungroupSel">Ungroup</button>' : ''}</div></div>`;
+  }
   if (one && one.kind === 'shape') {
     const shapeType = one.shapeType || 'rectangle';
     h += `<div class="field"><label>Shape</label><select data-f5="shapeType">
@@ -650,6 +785,7 @@ function renderProps() {
       </select></div>`;
     if (bgStyle === 'gradient-linear' || bgStyle === 'gradient-radial') {
       h += `<div class="field"><label>Gradient - second colour</label><div class="swatch"><input type="color" data-f="bg2Swatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg2 || '') ? els[0].bg2 : '#ffffff'}"><input type="text" data-f="bg2" value="${esc(els[0].bg2 || '')}" placeholder="#ffffff"></div></div>`;
+      h += `<div class="field"><label>Gradient - third colour (optional)</label><div class="swatch"><input type="color" data-f="bg3Swatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg3 || '') ? els[0].bg3 : '#ffffff'}"><input type="text" data-f="bg3" value="${esc(els[0].bg3 || '')}" placeholder="leave blank for a 2-colour gradient"></div></div>`;
       if (bgStyle === 'gradient-linear') h += `<div class="field"><label>Gradient angle (deg)</label><input type="number" min="0" max="360" data-f="gradientAngle" value="${els[0].gradientAngle != null ? els[0].gradientAngle : 90}"></div>`;
     }
   }
@@ -664,6 +800,21 @@ function renderProps() {
   // control on screen that has no visible effect.
   const hideRadius = one && one.kind === 'shape' && (one.shapeType || 'rectangle') !== 'rectangle';
   if (!hideRadius) h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
+  // Appearance: opacity, rotation, blur and a drop shadow - these work the
+  // same way on every kind, Image and Video included, so unlike background/
+  // border they're not gated behind `!isMedia`.
+  h += `<div class="field"><label>Opacity (%)</label><input type="number" min="0" max="100" data-f="opacity" value="${els[0].opacity == null ? 100 : els[0].opacity}"></div>`;
+  h += `<div class="field"><label>Rotation (deg)</label><input type="number" min="-180" max="180" data-f="rotation" value="${els[0].rotation || 0}"></div>`;
+  h += `<div class="field"><label>Blur (px)</label><input type="number" min="0" max="40" data-f="blur" value="${els[0].blur || 0}"></div>`;
+  const shadowVal = els[0].shadow || 'none';
+  h += `<div class="field"><label>Shadow</label><select data-f6="shadow">
+    <option value="none"${shadowVal === 'none' ? ' selected' : ''}>None</option>
+    <option value="soft"${shadowVal === 'soft' ? ' selected' : ''}>Soft drop shadow</option>
+    <option value="hard"${shadowVal === 'hard' ? ' selected' : ''}>Hard offset (comic-style)</option>
+    <option value="lifted"${shadowVal === 'lifted' ? ' selected' : ''}>Lifted (big and soft)</option>
+    <option value="glow"${shadowVal === 'glow' ? ' selected' : ''}>Coloured glow</option>
+  </select></div>`;
+  if (shadowVal === 'glow') h += `<div class="field"><label>Glow colour</label><div class="swatch"><input type="color" data-f="shadowColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].shadowColor || '') ? els[0].shadowColor : '#8bc5ff'}"><input type="text" data-f="shadowColor" value="${esc(els[0].shadowColor || '')}" placeholder="#8bc5ff"></div></div>`;
   const animVal = els[0].anim || 'none';
   h += `<div class="field"><label>Animation</label><select data-f4="anim">
     <option value="none"${animVal === 'none' ? ' selected' : ''}>None</option>
@@ -706,6 +857,27 @@ function renderProps() {
           <div class="scriptbox" style="margin-top:6px">Also callable from any script: <code>${verb}(${esc(JSON.stringify(current ? current.name : ''))})</code></div></div>`;
       }
     }
+    // Wired to the VFX library plugin's real window.VFX API (burst, confetti,
+    // shake, flash, ring, glow, sparkle, trail) - runs alongside whatever the
+    // button's main "On click" action already does, guarded so it's a silent
+    // no-op in a project that doesn't have the VFX library installed, rather
+    // than an error.
+    const vfx = one.vfxEffect || 'none';
+    h += `<div class="field"><label>Also play an effect</label><select data-f6="vfxEffect">
+      <option value="none"${vfx === 'none' ? ' selected' : ''}>None</option>
+      <option value="burst"${vfx === 'burst' ? ' selected' : ''}>Particle burst (at the button)</option>
+      <option value="ring"${vfx === 'ring' ? ' selected' : ''}>Expanding ring (at the button)</option>
+      <option value="glow"${vfx === 'glow' ? ' selected' : ''}>Glow pulse (at the button)</option>
+      <option value="sparkle"${vfx === 'sparkle' ? ' selected' : ''}>Sparkle (screen-wide)</option>
+      <option value="confetti"${vfx === 'confetti' ? ' selected' : ''}>Confetti (screen-wide)</option>
+      <option value="shake"${vfx === 'shake' ? ' selected' : ''}>Screen shake</option>
+      <option value="flash"${vfx === 'flash' ? ' selected' : ''}>Screen flash</option>
+    </select>
+    ${vfx !== 'none' ? `<div class="scriptbox" style="margin-top:6px">Needs the <b>vfx-engine</b> library plugin in this project - does nothing (silently) without it.</div>` : ''}
+    </div>`;
+    if (vfx !== 'none' && (vfx === 'burst' || vfx === 'ring' || vfx === 'glow' || vfx === 'flash')) {
+      h += `<div class="field"><label>Effect colour (optional)</label><div class="swatch"><input type="color" data-f="vfxColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(one.vfxColor || '') ? one.vfxColor : '#ffd23f'}"><input type="text" data-f="vfxColor" value="${esc(one.vfxColor || '')}" placeholder="random"></div></div>`;
+    }
   }
   if (one && one.kind === 'image') {
     const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
@@ -728,10 +900,16 @@ function wireProps(els, one) {
       else if (f === 'bg') { for (const e of els) e.bg = inp.value; const sw = box.querySelector('[data-f="bgSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'bg2Swatch') { for (const e of els) e.bg2 = inp.value; const t = box.querySelector('[data-f="bg2"]'); if (t) t.value = inp.value; }
       else if (f === 'bg2') { for (const e of els) e.bg2 = inp.value; const sw = box.querySelector('[data-f="bg2Swatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'bg3Swatch') { for (const e of els) e.bg3 = inp.value; const t = box.querySelector('[data-f="bg3"]'); if (t) t.value = inp.value; }
+      else if (f === 'bg3') { for (const e of els) e.bg3 = inp.value; const sw = box.querySelector('[data-f="bg3Swatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'colorSwatch') { for (const e of els) e.color = inp.value; const t = box.querySelector('[data-f="color"]'); if (t) t.value = inp.value; }
       else if (f === 'color') { for (const e of els) e.color = inp.value; const sw = box.querySelector('[data-f="colorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'borderColorSwatch') { for (const e of els) e.borderColor = inp.value; const t = box.querySelector('[data-f="borderColor"]'); if (t) t.value = inp.value; }
       else if (f === 'borderColor') { for (const e of els) e.borderColor = inp.value; const sw = box.querySelector('[data-f="borderColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'shadowColorSwatch') { for (const e of els) e.shadowColor = inp.value; const t = box.querySelector('[data-f="shadowColor"]'); if (t) t.value = inp.value; }
+      else if (f === 'shadowColor') { for (const e of els) e.shadowColor = inp.value; const sw = box.querySelector('[data-f="shadowColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
+      else if (f === 'vfxColorSwatch') { if (one) one.vfxColor = inp.value; const t = box.querySelector('[data-f="vfxColor"]'); if (t) t.value = inp.value; }
+      else if (f === 'vfxColor') { if (one) one.vfxColor = inp.value; const sw = box.querySelector('[data-f="vfxColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'text') { if (one) one.text = inp.value; }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
@@ -790,6 +968,14 @@ function wireProps(els, one) {
       renderStage(); renderProps(); commit(); persist();
     });
   });
+  box.querySelectorAll('[data-f6]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const f = inp.dataset.f6;
+      if (f === 'shadow') for (const e of els) e.shadow = inp.value;
+      else if (f === 'vfxEffect') { if (one) one.vfxEffect = inp.value; }
+      renderStage(); renderProps(); commit(); persist();
+    });
+  });
   box.querySelectorAll('[data-act]').forEach((b) => {
     b.addEventListener('click', () => {
       if (b.dataset.act === 'deleteSel') deleteSelected();
@@ -802,8 +988,12 @@ function wireProps(els, one) {
         const t = box.querySelector('[data-f="bg"]'); if (t) t.value = 'transparent';
         renderStage(); commit(); persist();
       }
+      if (b.dataset.act === 'groupSel') groupSelected();
+      if (b.dataset.act === 'ungroupSel') ungroupSelected();
     });
   });
+  box.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => alignSelected(b.dataset.align)));
+  box.querySelectorAll('[data-dist]').forEach((b) => b.addEventListener('click', () => distributeSelected(b.dataset.dist)));
 }
 function renderAll() { renderStage(); renderLayers(); renderProps(); syncVisibleCheckbox(); updateUndoButtons(); }
 function fillPresetSelect() {
@@ -870,14 +1060,75 @@ function classListFor(el) {
   if (anim) { parts.push(anim); if ((el.animTrigger || 'load') === 'load') parts.push('volt-anim-loop'); }
   return parts.join(' ');
 }
-// Solid colour, or a linear/radial gradient between the background colour
-// and a second colour - used by both the panel's own live preview
-// (renderStage) and the generated game (styleFor), so the two always match.
+// A button's "Also play an effect" option calls straight into the real
+// window.VFX API the vfx-engine library plugin sets up (burst, confetti,
+// shake, flash, ring, glow, sparkle) - not a reimplementation of it. Every
+// call is guarded with `if (window.VFX)`, so a button like this is a
+// harmless no-op rather than a runtime error in a project that hasn't
+// installed that plugin. Position-based effects fire at the button's own
+// on-screen centre (read live via getBoundingClientRect, so it's correct
+// at any window size), not a fixed coordinate.
+function vfxCallFor(el, v) {
+  const eff = el.vfxEffect || 'none';
+  if (eff === 'none') return '';
+  const color = el.vfxColor ? jstr(el.vfxColor) : 'null';
+  const atButton = `var __r = ${v}.getBoundingClientRect(), __cx = __r.left + __r.width / 2, __cy = __r.top + __r.height / 2; `;
+  switch (eff) {
+    case 'burst': return ` if (window.VFX) { ${atButton}window.VFX.burst(__cx, __cy, ${color}); }`;
+    case 'ring': return ` if (window.VFX) { ${atButton}window.VFX.ring(__cx, __cy, ${color}); }`;
+    case 'glow': return ` if (window.VFX) { ${atButton}window.VFX.glow(__cx, __cy, 50, ${color}); }`;
+    case 'sparkle': return ` if (window.VFX) { window.VFX.sparkle(24); }`;
+    case 'confetti': return ` if (window.VFX) { window.VFX.confetti(); }`;
+    case 'shake': return ` if (window.VFX) { window.VFX.shake(300, 10); }`;
+    case 'flash': return ` if (window.VFX) { window.VFX.flash(${color === 'null' ? "'#ffffff'" : color}, 220); }`;
+    default: return '';
+  }
+}
+// Solid colour, or a linear/radial gradient across 2 or 3 colour stops -
+// used by both the panel's own live preview (renderStage) and the
+// generated game (styleFor), so the two always match. The third stop
+// (bg3) is optional - leave it blank for an ordinary 2-colour gradient.
+function gradientStops(el) {
+  const stops = [cssVal(el.bg, '#000000'), cssVal(el.bg2, '#ffffff')];
+  if (el.bg3) stops.push(cssVal(el.bg3, '#ffffff'));
+  return stops;
+}
 function bgValueFor(el) {
   const style = el.bgStyle || 'solid';
-  if (style === 'gradient-linear') return `linear-gradient(${Math.round(Number(el.gradientAngle)) || 90}deg, ${cssVal(el.bg, '#000000')}, ${cssVal(el.bg2, '#ffffff')})`;
-  if (style === 'gradient-radial') return `radial-gradient(circle, ${cssVal(el.bg, '#000000')}, ${cssVal(el.bg2, '#ffffff')})`;
+  if (style === 'gradient-linear') return `linear-gradient(${Math.round(Number(el.gradientAngle)) || 90}deg, ${gradientStops(el).join(', ')})`;
+  if (style === 'gradient-radial') return `radial-gradient(circle, ${gradientStops(el).join(', ')})`;
   return cssVal(el.bg, 'transparent');
+}
+// Drop-shadow presets, by name so the property panel can offer a plain
+// dropdown instead of asking for offsets/blur/spread by hand. 'glow' uses
+// the piece's own border/shadow colour so it reads as the piece lighting
+// up, not an arbitrary floating shadow.
+function shadowValueFor(el) {
+  const preset = el.shadow || 'none';
+  const glowColor = cssVal(el.shadowColor, '#8bc5ff');
+  switch (preset) {
+    case 'soft': return '0 4px 16px rgba(0,0,0,.35)';
+    case 'hard': return '4px 4px 0 rgba(0,0,0,.9)';
+    case 'lifted': return '0 12px 28px rgba(0,0,0,.45)';
+    case 'glow': return `0 0 22px 2px ${glowColor}`;
+    default: return '';
+  }
+}
+// Shared "extra" visual properties any piece can have, regardless of kind:
+// opacity, rotation and blur, plus the drop shadow above. Returned as a
+// cssText fragment so styleFor() (codegen) and renderStage() (preview)
+// both get the exact same rules from one place.
+function extraStyleFor(el) {
+  let out = '';
+  const opacity = el.opacity == null ? 100 : clamp(Number(el.opacity) || 0, 0, 100);
+  if (opacity < 100) out += `opacity:${round1(opacity / 100)};`;
+  const rotation = Math.round(Number(el.rotation) || 0) % 360;
+  if (rotation) out += `transform:rotate(${rotation}deg);`;
+  const blur = Math.max(0, Number(el.blur) || 0);
+  if (blur > 0) out += `filter:blur(${blur}px);`;
+  const shadow = shadowValueFor(el);
+  if (shadow) out += `box-shadow:${shadow};`;
+  return out;
 }
 // Outline for each "Shape" preset - 'circle' is a sentinel meaning "use
 // border-radius:50% instead of clip-path" (crisper edges than a clipped
@@ -896,7 +1147,7 @@ function shapeClipFor(type) {
 }
 function styleFor(el) {
   let s = `position:absolute;left:${round1(el.x)}%;top:${round1(el.y)}%;width:${round1(el.w)}%;height:${round1(el.h)}%;box-sizing:border-box;`;
-  if (isMediaKind(el.kind)) return s + `border-radius:${Math.max(0, Number(el.radius) || 0)}px;object-fit:cover;`;
+  if (isMediaKind(el.kind)) return s + `border-radius:${Math.max(0, Number(el.radius) || 0)}px;object-fit:cover;` + extraStyleFor(el);
   const holo = !!holoClassFor(el);
   const bg = holo ? '' : `background:${bgValueFor(el)};`;
   let outline;
@@ -908,7 +1159,7 @@ function styleFor(el) {
   }
   const bw = Math.max(0, Number(el.borderWidth) || 0);
   const border = bw > 0 ? `border:${bw}px solid ${cssVal(el.borderColor, '#000000')};` : '';
-  return s + bg + outline + border + `color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;`;
+  return s + bg + outline + border + `color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;` + extraStyleFor(el);
 }
 function genVoltLines() {
   const anyElements = doc.screens.some((s) => s.elements.length);
@@ -970,7 +1221,7 @@ function genVoltLines() {
         // in `style` when they have, and this would otherwise override it
         // (later properties win in an inline style string).
         const borderReset = Math.max(0, Number(el.borderWidth) || 0) > 0 ? 'cursor:pointer;' : 'border:0;cursor:pointer;';
-        lines.push(`# (() => { const v = document.createElement('button'); ${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call} }; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        lines.push(`# (() => { const v = document.createElement('button'); ${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} }; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
     }
   }
