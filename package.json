@@ -47,7 +47,8 @@
       "docs/**",
       "build/icon.png",
       "node_modules/**",
-      "!node_modules/@serialport/bindings-cpp/build/**"
+      "!node_modules/@serialport/bindings-cpp/build/**",
+      "!node_modules/@reflink/**"
     ],
     "fileAssociations": [
       {
@@ -78,7 +79,8 @@
       "category": "public.app-category.developer-tools",
       "identity": null,
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "x64ArchFiles": "**/@node-llama-cpp/**/*"
     },
     "dmg": {
       "title": "${productName} ${version}"

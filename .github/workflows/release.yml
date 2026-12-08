@@ -91,9 +91,13 @@ jobs:
       - name: Validate native modules
         shell: pwsh
         run: |
+          # prebuilds/ is serialport's convention; bins/ is node-llama-cpp's
+          # (the AI assistant's local model runtime) - both are expected,
+          # intentionally-unpacked native addons. Anything else here would
+          # be an unexpected native module that needs a closer look.
           $bad = Get-ChildItem -Recurse "dist/win-unpacked/resources/app.asar.unpacked" -Filter *.node |
-                 Where-Object { $_.FullName -notmatch 'prebuilds' }
-          if ($bad) { throw "Found native module outside prebuilds: $($bad.FullName)" }
+                 Where-Object { $_.FullName -notmatch 'prebuilds' -and $_.FullName -notmatch 'bins' }
+          if ($bad) { throw "Found native module outside prebuilds/bins: $($bad.FullName)" }
 
       - name: Install NSIS
         run: choco install nsis -y --no-progress
