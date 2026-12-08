@@ -63,6 +63,7 @@ header b span{color:var(--accent)}
 .el .handle{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--accent2);border:2px solid #0c1018;border-radius:4px;cursor:nwse-resize;box-shadow:var(--shadow-sm)}
 .el img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .el .ph{color:var(--muted);font-size:11px;pointer-events:none}
+.el.locked{outline:1px dashed rgba(134,149,171,.45);outline-offset:-1px}
 #marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
 .guide{position:absolute;pointer-events:none;z-index:5}
 .guide.guideV{top:0;bottom:0;border-left:1px dashed #ff6ec7}
@@ -307,6 +308,8 @@ function persist() {
         screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, elements: s.elements.map(stripRuntime) })),
         presets: doc.presets.map((p) => ({ id: p.id, name: p.name, el: stripRuntime(p.el) })),
         target: doc.target,
+        pageTitle: doc.pageTitle || '',
+        pageDescription: doc.pageDescription || '',
       };
       const req2 = host.req++;
       host.waiting.set(req2, () => {});
@@ -343,6 +346,8 @@ function hydrate(m) {
     setActiveScreen(doc.screens[0].id);
   }
   doc.target = (saved && saved.target === 'website') ? 'website' : 'game';
+  doc.pageTitle = (saved && saved.pageTitle) || '';
+  doc.pageDescription = (saved && saved.pageDescription) || '';
   applyMode();
   doc.presets = (saved && Array.isArray(saved.presets)) ? saved.presets.map((p) => ({ id: p.id, name: p.name || 'Preset', el: p.el })) : [];
   // Recompute the id counter across every screen, every element and every
@@ -643,12 +648,17 @@ function renderStage() {
       const bw = Math.max(0, Number(el.borderWidth) || 0);
       if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
     }
+    if (!isMediaKind(el.kind)) d.style.cssText += textStyleFor(el);
+    if (el.locked) { d.style.pointerEvents = 'none'; d.classList.add('locked'); }
     if (sel.size === 1 && sel.has(el.id)) {
       const h = document.createElement('div'); h.className = 'handle'; h.dataset.resize = el.id;
       d.appendChild(h);
     }
     stage.appendChild(d);
   }
+  let st = document.getElementById('previewStateRules');
+  if (!st) { st = document.createElement('style'); st.id = 'previewStateRules'; document.head.appendChild(st); }
+  st.textContent = ui.elements.map((el) => stateCssFor(el, `.el[data-id="${el.id}"]`)).join('');
 }
 function stagePoint(e) {
   const stage = $('#stage'); const scale = Number(stage.dataset.scale) || 1;
@@ -718,7 +728,7 @@ $('#stage').addEventListener('pointerdown', (e) => {
     // one member of a group on its own when you need to.
     else if (!sel.has(id)) sel = (clicked && clicked.groupId != null) ? new Set(ui.elements.filter((x) => x.groupId === clicked.groupId).map((x) => x.id)) : new Set([id]);
     renderAll();
-    const origin = [...sel].map((i) => ui.elements.find((x) => x.id === i)).filter(Boolean).map((el) => ({ el, x: el.x, y: el.y }));
+    const origin = [...sel].map((i) => ui.elements.find((x) => x.id === i)).filter((el) => el && !el.locked).map((el) => ({ el, x: el.x, y: el.y }));
     drag = { type: 'move', origin, startX: p.x, startY: p.y };
     $('#stage').setPointerCapture(e.pointerId);
   } else {
@@ -756,7 +766,7 @@ window.addEventListener('pointerup', () => {
   if (drag.type === 'marquee') {
     const x0 = Math.min(drag.startX, drag.x) / ui.canvasW * 100, y0 = Math.min(drag.startY, drag.y) / ui.canvasH * 100;
     const x1 = Math.max(drag.startX, drag.x) / ui.canvasW * 100, y1 = Math.max(drag.startY, drag.y) / ui.canvasH * 100;
-    if (Math.hypot(x1 - x0, y1 - y0) > 0.5) for (const el of ui.elements) if (el.x < x1 && el.x + el.w > x0 && el.y < y1 && el.y + el.h > y0) sel.add(el.id);
+    if (Math.hypot(x1 - x0, y1 - y0) > 0.5) for (const el of ui.elements) if (!el.locked && el.x < x1 && el.x + el.w > x0 && el.y < y1 && el.y + el.h > y0) sel.add(el.id);
   }
   if (drag.type === 'move' || drag.type === 'resize') { commit(); persist(); }
   drag = null;
@@ -765,12 +775,53 @@ window.addEventListener('pointerup', () => {
 window.addEventListener('keydown', (e) => {
   const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName);
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size && !inField) { e.preventDefault(); deleteSelected(); return; }
-  if (!inField && (e.ctrlKey || e.metaKey)) {
+  if (inField) return;
+  if (e.ctrlKey || e.metaKey) {
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
     if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+    if (k === 'd' && sel.size) { e.preventDefault(); pasteCopies(selectedEls(), 2); return; }
+    if (k === 'c' && sel.size) { e.preventDefault(); clip = { els: JSON.parse(JSON.stringify(selectedEls().map(stripRuntime))), times: 0 }; toast(`Copied ${clip.els.length} piece${clip.els.length > 1 ? 's' : ''} - Ctrl+V pastes here or on another screen.`); return; }
+    if (k === 'v' && clip) { e.preventDefault(); clip.times++; pasteCopies(clip.els, 2 * clip.times); return; }
+    if (k === 'a') { e.preventDefault(); sel = new Set(ui.elements.filter((x) => !x.locked).map((x) => x.id)); renderAll(); return; }
+    return;
+  }
+  if (e.key === 'Escape' && sel.size) { sel = new Set(); renderAll(); return; }
+  if (e.key.startsWith('Arrow') && sel.size) {
+    e.preventDefault();
+    const px = e.shiftKey ? 10 : 1;
+    const dx = e.key === 'ArrowLeft' ? -px : e.key === 'ArrowRight' ? px : 0;
+    const dy = e.key === 'ArrowUp' ? -px : e.key === 'ArrowDown' ? px : 0;
+    for (const el of selectedEls()) {
+      if (el.locked) continue;
+      el.x = clamp(el.x + dx / ui.canvasW * 100, 0, 100 - el.w);
+      el.y = clamp(el.y + dy / ui.canvasH * 100, 0, 100 - el.h);
+    }
+    renderStage(); renderProps(); persist();
+    // One undo step per burst of nudges, not one per key press.
+    clearTimeout(nudgeTimer); nudgeTimer = setTimeout(commit, 400);
   }
 });
+let clip = null, nudgeTimer = 0;
+function selectedEls() { return ui.elements.filter((x) => sel.has(x.id)); }
+// Duplicate / paste: deep copies with fresh ids, nudged by `offsetPct` so
+// they don't sit exactly on top of the originals. A whole group copied
+// together stays a group (with a new group id, separate from the original).
+function pasteCopies(list, offsetPct) {
+  if (!list.length) return;
+  const groupMap = new Map();
+  const made = list.map((src) => {
+    const el = JSON.parse(JSON.stringify(stripRuntime(src)));
+    el.id = uid(); delete el.locked;
+    el.x = clamp(el.x + offsetPct, 0, 100 - el.w); el.y = clamp(el.y + offsetPct, 0, 100 - el.h);
+    if (el.groupId != null) { if (!groupMap.has(el.groupId)) groupMap.set(el.groupId, uid()); el.groupId = groupMap.get(el.groupId); }
+    if (el.name && (el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker')) el.name = el.name + ' copy';
+    return el;
+  });
+  ui.elements.push(...made);
+  sel = new Set(made.map((x) => x.id));
+  renderAll(); commit(); persist();
+}
 function deleteSelected() { ui.elements = ui.elements.filter((e) => !sel.has(e.id)); sel = new Set(); renderAll(); commit(); persist(); }
 
 // ---------------------------------------------------------------------
@@ -858,12 +909,12 @@ function layerIcon(el) {
 }
 function renderLayers() {
   const box = $('#layersBox'); if (!box) return;
-  const rows = [...ui.elements].reverse().map((el) => `<div class="layerRow${sel.has(el.id) ? ' sel' : ''}" data-id="${el.id}"><span class="licon">${layerIcon(el)}</span><span class="lname">${esc(layerLabel(el))}</span><button type="button" class="ltiny" data-dir="up" title="Move forward one">↑</button><button type="button" class="ltiny" data-dir="down" title="Move back one">↓</button></div>`).join('');
+  const rows = [...ui.elements].reverse().map((el) => `<div class="layerRow${sel.has(el.id) ? ' sel' : ''}" data-id="${el.id}"><span class="licon">${layerIcon(el)}</span><span class="lname">${esc(layerLabel(el))}</span><button type="button" class="ltiny${el.locked ? ' on' : ''}" data-lock title="${el.locked ? 'Locked - click to unlock' : 'Lock (stops it being moved or picked on the stage)'}">${el.locked ? '🔒' : '🔓'}</button><button type="button" class="ltiny" data-dir="up" title="Move forward one">↑</button><button type="button" class="ltiny" data-dir="down" title="Move back one">↓</button></div>`).join('');
   box.innerHTML = rows || '<div class="hint">No pieces on this screen yet.</div>';
   box.querySelectorAll('.layerRow').forEach((row) => {
     const id = Number(row.dataset.id);
     row.addEventListener('click', (e) => {
-      if (e.target.closest('[data-dir]')) return;
+      if (e.target.closest('[data-dir]') || e.target.closest('[data-lock]')) return;
       if (e.shiftKey) { if (sel.has(id)) sel.delete(id); else sel.add(id); }
       else {
         const clicked = ui.elements.find((x) => x.id === id);
@@ -872,6 +923,8 @@ function renderLayers() {
       renderAll();
     });
     row.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); moveLayer(id, b.dataset.dir); }));
+    const lk = row.querySelector('[data-lock]');
+    if (lk) lk.addEventListener('click', (e) => { e.stopPropagation(); const el = ui.elements.find((x) => x.id === id); if (!el) return; el.locked = !el.locked; renderAll(); commit(); persist(); });
   });
 }
 // ---------------------------------------------------------------------
@@ -888,7 +941,7 @@ function presetSwatchStyle(el) {
 function saveSelectionAsPreset() {
   const ids = [...sel]; if (ids.length !== 1) return;
   const el = ui.elements.find((e) => e.id === ids[0]); if (!el) return;
-  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId']);
+  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId', 'locked']);
   const copy = {}; for (const k in el) if (!exclude.has(k)) copy[k] = el[k];
   doc.presets.push({ id: uid(), name: layerLabel(el) || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1)), el: copy });
   renderPresets(); commit(); persist();
@@ -941,9 +994,32 @@ function unitRow(label, el, axis, dim) {
   const val = el.unit === 'px' ? px : round1(pct);
   return `<div class="field"><label>${label}</label><div class="row"><input type="number" step="any" data-pos="${axis}" value="${val}"><div class="unit"><button type="button" data-unit="pct" class="${el.unit !== 'px' ? 'on' : ''}">%</button><button type="button" data-unit="px" class="${el.unit === 'px' ? 'on' : ''}">px</button></div></div></div>`;
 }
+const swatchField = (label, f, val, ph) => `<div class="field"><label>${label}</label><div class="swatch"><input type="color" data-f="${f}Swatch" value="${/^#[0-9a-f]{6}$/i.test(val || '') ? val : '#000000'}"><input type="text" data-f="${f}" value="${esc(val || '')}" placeholder="${ph}"></div></div>`;
+const selectField = (label, f, val, opts) => `<div class="field"><label>${label}</label><select data-f8="${f}">${opts.map(([v, t]) => `<option value="${v}"${(val || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`;
+function textStyleFields(e) {
+  let h = selectField('Font', 'fontFamily', e.fontFamily, [['', 'Default (page font)'], ['sans', 'Sans-serif (system)'], ['serif', 'Serif'], ['mono', 'Monospace'], ['rounded', 'Rounded'], ['display', 'Display / heavy'], ['custom', 'Custom font name…']]);
+  if (e.fontFamily === 'custom') h += `<div class="field"><label>Font name (installed or loaded by the page)</label><input type="text" data-f="fontCustom" value="${esc(e.fontCustom || '')}" placeholder="e.g. Press Start 2P"></div>`;
+  h += `<div class="field"><div class="row">${selectField('Weight', 'fontWeight', e.fontWeight == null ? '' : String(e.fontWeight), [['', 'Default'], ['300', 'Light'], ['400', 'Regular'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']]).replace('class="field"', 'class="field" style="flex:1;margin:0"')}${TEXT_ALIGN_KINDS.has(e.kind) ? selectField('Align', 'textAlign', e.textAlign, [['', 'Centre'], ['left', 'Left'], ['right', 'Right']]).replace('class="field"', 'class="field" style="flex:1;margin:0"') : ''}</div></div>`;
+  h += `<div class="field"><label><input type="checkbox" data-fchk="italic" ${e.italic ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Italic</label></div>`;
+  h += `<div class="field"><div class="row"><div style="flex:1"><label>Line height</label><input type="number" min="0" max="4" step="0.05" data-f="lineHeight" value="${e.lineHeight || ''}" placeholder="auto"></div><div style="flex:1"><label>Letter spacing (px)</label><input type="number" min="-5" max="40" step="0.5" data-f="letterSpacing" value="${e.letterSpacing || ''}" placeholder="0"></div></div></div>`;
+  h += `<div class="field"><label>Text outline (px) - keeps HUD text readable over the game</label><input type="number" min="0" max="8" step="0.5" data-f="outlineWidth" value="${e.outlineWidth || 0}"></div>`;
+  if (Number(e.outlineWidth) > 0) h += swatchField('Outline colour', 'outlineColor', e.outlineColor, '#000000');
+  h += selectField('Text shadow', 'textShadow', e.textShadow, [['', 'None'], ['soft', 'Soft drop shadow'], ['hard', 'Hard offset'], ['glow', 'Glow (text colour)']]);
+  return h;
+}
 function renderProps() {
   const box = $('#detailBox'); const ids = [...sel];
-  if (!ids.length) { box.innerHTML = '<div class="hint">Click "Box", "Button", "Shape", "Image" or "Video" above to add a piece, then click it on the stage (or in the Layers list) to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize. Delete/Backspace removes what\'s selected. Ctrl+Z / Ctrl+Y undo and redo.</div>'; return; }
+  if (!ids.length) {
+    let h = '<div class="hint">Click "Box", "Button", "Shape", "Image" or "Video" above to add a piece, then click it on the stage (or in the Layers list) to edit it here.<br><br>Shift-click a piece, or drag a box over several, to edit them together. Drag the corner handle to resize.<br><br><b>Shortcuts:</b> arrows nudge (Shift = 10px) · Ctrl+D duplicate · Ctrl+C / Ctrl+V copy and paste (also onto another screen) · Ctrl+A select all · Esc deselect · Delete removes · Ctrl+Z / Ctrl+Y undo and redo.</div>';
+    if (doc.target === 'website') {
+      h += `<h3>Page</h3><div class="field"><label>Page title (browser tab & search results)</label><input type="text" data-doc="pageTitle" value="${esc(doc.pageTitle || '')}" placeholder="${esc((doc.screens[0] && doc.screens[0].name) || 'Page')}"></div>`;
+      h += `<div class="field"><label>Description (shown by search engines)</label><textarea data-doc="pageDescription" rows="2">${esc(doc.pageDescription || '')}</textarea></div>`;
+      h += '<div class="hint">Used by "Copy HTML page".</div>';
+    }
+    box.innerHTML = h;
+    box.querySelectorAll('[data-doc]').forEach((inp) => inp.addEventListener('input', () => { doc[inp.dataset.doc] = inp.value; persist(); }));
+    return;
+  }
   const els = ids.map((id) => ui.elements.find((e) => e.id === id)).filter(Boolean);
   const one = els.length === 1 ? els[0] : null;
   const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
@@ -1044,6 +1120,7 @@ function renderProps() {
     h += `<div class="field"><label>Text colour</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
     h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
     h += `<div class="field"><label>Padding (px)</label><input type="number" min="0" max="200" data-f="padding" value="${els[0].padding || 0}"></div>`;
+    h += textStyleFields(els.find((e) => !isMedia(e)));
     h += `<div class="field"><label>Border</label><div class="row"><input type="number" min="0" max="40" data-f="borderWidth" value="${els[0].borderWidth || 0}" placeholder="0" style="max-width:68px"><div class="swatch" style="flex:1"><input type="color" data-f="borderColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].borderColor || '') ? els[0].borderColor : '#000000'}"><input type="text" data-f="borderColor" value="${esc(els[0].borderColor || '')}" placeholder="#000000"></div></div></div>`;
   }
   // A clip-path shape (anything but a plain rectangle) ignores border-radius
@@ -1135,6 +1212,11 @@ function renderProps() {
       h += `<div class="field"><label>Effect colour (optional)</label><div class="swatch"><input type="color" data-f="vfxColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(one.vfxColor || '') ? one.vfxColor : '#ffd23f'}"><input type="text" data-f="vfxColor" value="${esc(one.vfxColor || '')}" placeholder="random"></div></div>`;
     }
   }
+  if (one && one.kind === 'button') {
+    h += swatchField('Hover background (optional)', 'hoverBg', one.hoverBg, 'unchanged');
+    h += swatchField('Hover text colour (optional)', 'hoverColor', one.hoverColor, 'unchanged');
+    h += `<div class="field"><label><input type="checkbox" data-fchk="pressEffect" ${one.pressEffect ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Press-down effect when clicked</label></div>`;
+  }
   if (one && one.kind === 'image') {
     const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
     h += `<div class="field"><label>Image</label><div class="scriptbox">${status}</div><button type="button" data-act="replaceImage">Replace image…</button></div>`;
@@ -1156,10 +1238,18 @@ function renderProps() {
     h += chk('videoControls', !!one.videoControls, 'Show player controls (play/pause, seek, volume)');
     h += `<div class="field"><div class="scriptbox">${!muted && one.videoAutoplay !== false ? 'Browsers block sound on autoplay until the player clicks or presses a key - the video starts muted if so and unmutes on the first click/key. ' : ''}The editor preview is always muted.</div></div>`;
   }
+  if (one) {
+    if (one.kind === 'box' && (doc.target === 'website' || one.tag)) h += selectField('Text role (for search engines & screen readers)', 'tag', one.tag, [['', 'Plain text'], ['h1', 'Heading 1 (page title)'], ['h2', 'Heading 2'], ['h3', 'Heading 3'], ['p', 'Paragraph']]);
+    h += `<div class="field"><label>Tooltip (shown on hover, optional)</label><input type="text" data-f="tooltip" value="${esc(one.tooltip || '')}"></div>`;
+    if (one.kind === 'image' || one.kind === 'video') h += `<div class="field"><label>Description (alt text, for screen readers)</label><input type="text" data-f="alt" value="${esc(one.alt || '')}" placeholder="What the ${one.kind} shows"></div>`;
+    else if (one.kind === 'button' || one.kind === 'shape') h += `<div class="field"><label>Accessible label (optional - for icon-only pieces)</label><input type="text" data-f="ariaLabel" value="${esc(one.ariaLabel || '')}"></div>`;
+  }
+  h += `<div class="field"><label><input type="checkbox" data-fchk="locked" ${els.every((e) => e.locked) ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Locked (can't be dragged or picked on the stage)</label></div>`;
   h += `<div class="field"><button type="button" class="danger" data-act="deleteSel" style="width:100%">Delete${els.length > 1 ? ' selected' : ''}</button></div>`;
   box.innerHTML = h;
   wireProps(els, one);
 }
+const STRING_FIELDS = new Set(['hoverBg', 'hoverColor', 'outlineColor', 'fontCustom', 'tooltip', 'alt', 'ariaLabel']);
 function wireProps(els, one) {
   const box = $('#detailBox');
   box.querySelectorAll('[data-f]').forEach((inp) => {
@@ -1183,6 +1273,8 @@ function wireProps(els, one) {
       else if (f === 'barColor') { if (one) one.barColor = inp.value; const sw = box.querySelector('[data-f="barColorSwatch"]'); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else if (f === 'text' || f === 'name' || f === 'keyLabel' || f === 'speaker' || f === 'linkUrl') { if (one) one[f] = inp.value; }
       else if (f === 'videoVolume') { const v = clamp(Number(inp.value) || 0, 0, 100); if (one) one.videoVolume = v; box.querySelectorAll('[data-f="videoVolume"]').forEach((o) => { if (o !== inp) o.value = v; }); }
+      else if (/Swatch$/.test(f)) { const base = f.slice(0, -6); for (const e of els) e[base] = inp.value; const t = box.querySelector(`[data-f="${base}"]`); if (t) t.value = inp.value; }
+      else if (STRING_FIELDS.has(f)) { for (const e of els) e[f] = inp.value; const sw = box.querySelector(`[data-f="${f}Swatch"]`); if (sw && /^#[0-9a-f]{6}$/i.test(inp.value)) sw.value = inp.value; }
       else { const v = Number(inp.value) || 0; for (const e of els) e[f] = v; }
       renderStage(); persist();
     };
@@ -1192,7 +1284,14 @@ function wireProps(els, one) {
   box.querySelectorAll('[data-fchk]').forEach((inp) => {
     inp.addEventListener('change', () => {
       const f = inp.dataset.fchk;
-      if (one) one[f] = inp.checked;
+      for (const e of els) e[f] = inp.checked;
+      renderStage(); renderLayers(); renderProps(); commit(); persist();
+    });
+  });
+  box.querySelectorAll('[data-f8]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const f = inp.dataset.f8;
+      for (const e of els) { if (inp.value) e[f] = inp.value; else delete e[f]; }
       renderStage(); renderProps(); commit(); persist();
     });
   });
@@ -1440,6 +1539,81 @@ function shadowValueFor(el) {
     default: return '';
   }
 }
+// Text styling shared by codegen (styleFor) and the live preview
+// (renderStage). Every field is optional and emits nothing when unset, so
+// older projects generate exactly what they did before.
+const FONT_STACKS = {
+  sans: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
+  serif: 'Georgia,"Times New Roman",serif',
+  mono: 'ui-monospace,Consolas,"Courier New",monospace',
+  rounded: '"Nunito","Varela Round",ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif',
+  display: 'Impact,"Arial Black","Franklin Gothic Bold",system-ui,sans-serif',
+};
+// Colours/names typed by hand end up inside cssText or a stylesheet rule -
+// strip anything that could close the declaration or the rule.
+function cssSafe(s, fallback) { return cssVal(String(s || '').replace(/[{};\\]/g, ''), fallback); }
+function fontFamilyFor(el) {
+  if (el.fontFamily === 'custom') { const n = cssSafe(el.fontCustom, ''); return n ? `"${n}",system-ui,sans-serif` : ''; }
+  return FONT_STACKS[el.fontFamily] || '';
+}
+// Text outline (the game-HUD "stroke" that keeps text readable over a busy
+// scene) is drawn as a ring of hard text-shadows, which every browser
+// supports, plus an optional soft/hard/glow drop shadow on top.
+function textShadowFor(el) {
+  const parts = [];
+  const ow = clamp(Number(el.outlineWidth) || 0, 0, 8);
+  if (ow > 0) {
+    const c = cssSafe(el.outlineColor, '#000000');
+    const n = ow <= 2 ? 8 : 16;
+    for (let i = 0; i < n; i++) { const t = (i / n) * 2 * Math.PI; parts.push(`${round1(Math.cos(t) * ow)}px ${round1(Math.sin(t) * ow)}px 0 ${c}`); }
+  }
+  if (el.textShadow === 'soft') parts.push('0 2px 6px rgba(0,0,0,.55)');
+  else if (el.textShadow === 'hard') parts.push('2px 2px 0 rgba(0,0,0,.85)');
+  else if (el.textShadow === 'glow') parts.push('0 0 10px currentColor');
+  return parts.join(',');
+}
+const TEXT_ALIGN_KINDS = new Set(['box', 'button', 'shape', 'tracker']);
+function textStyleFor(el) {
+  if (isMediaKind(el.kind)) return '';
+  let s = '';
+  const ff = fontFamilyFor(el); if (ff) s += `font-family:${ff};`;
+  if (el.fontWeight) s += `font-weight:${Number(el.fontWeight) || 400};`;
+  if (el.italic) s += 'font-style:italic;';
+  const lh = Number(el.lineHeight); if (lh > 0) s += `line-height:${Math.round(lh * 100) / 100};`;
+  const ls = Number(el.letterSpacing); if (ls) s += `letter-spacing:${round1(ls)}px;`;
+  const ts = textShadowFor(el); if (ts) s += `text-shadow:${ts};`;
+  if (TEXT_ALIGN_KINDS.has(el.kind)) {
+    if (el.textAlign === 'left') s += 'justify-content:flex-start;text-align:left;';
+    else if (el.textAlign === 'right') s += 'justify-content:flex-end;text-align:right;';
+  }
+  return s;
+}
+// Button hover/focus colours and a press-down effect, as stylesheet rules
+// for one selector (the generated game uses #ui_el_<id>, the editor preview
+// .el[data-id]). !important because the piece's own colours are inline.
+// The press uses the separate `scale` property so it doesn't fight a
+// rotation set through `transform`.
+function stateCssFor(el, selector) {
+  if (el.kind !== 'button') return '';
+  let hov = '';
+  if (el.hoverBg) hov += `background:${cssSafe(el.hoverBg, 'transparent')} !important;`;
+  if (el.hoverColor) hov += `color:${cssSafe(el.hoverColor, 'inherit')} !important;`;
+  if (!hov && !el.pressEffect) return '';
+  let out = `${selector}{transition:background-color .15s,color .15s,scale .08s}`;
+  if (hov) out += `${selector}:hover,${selector}:focus-visible{${hov}}`;
+  if (el.pressEffect) out += `${selector}:active{scale:.95}`;
+  return out;
+}
+// Tooltip, accessible name and image alt text, set on the created element.
+function a11yFor(el, v) {
+  let s = '';
+  if (el.tooltip) s += ` ${v}.title = ${jstr(el.tooltip)};`;
+  if (el.ariaLabel) s += ` ${v}.setAttribute('aria-label', ${jstr(el.ariaLabel)});`;
+  if (el.alt && el.kind === 'image') s += ` ${v}.alt = ${jstr(el.alt)};`;
+  if (el.alt && el.kind === 'video') s += ` ${v}.setAttribute('aria-label', ${jstr(el.alt)});`;
+  return s;
+}
+const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'p']);
 // Shared "extra" visual properties any piece can have, regardless of kind:
 // opacity, rotation and blur, plus the drop shadow above. Returned as a
 // cssText fragment so styleFor() (codegen) and renderStage() (preview)
@@ -1485,7 +1659,7 @@ function styleFor(el) {
   }
   const bw = Math.max(0, Number(el.borderWidth) || 0);
   const border = bw > 0 ? `border:${bw}px solid ${cssVal(el.borderColor, '#000000')};` : '';
-  return s + bg + outline + border + `color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;` + extraStyleFor(el);
+  return s + bg + outline + border + `color:${cssVal(el.color, '#000000')};padding:${Math.max(0, Number(el.padding) || 0)}px;font-size:${Math.max(1, Number(el.fontSize) || 16)}px;display:flex;align-items:center;justify-content:center;text-align:center;` + textStyleFor(el) + (el.kind === 'box' && HEADING_TAGS.has(el.tag) ? 'margin:0;' : '') + extraStyleFor(el);
 }
 function genVoltLines() {
   const anyElements = doc.screens.some((s) => s.elements.length);
@@ -1507,6 +1681,8 @@ function genVoltLines() {
   if (skipped.length) lines.push(`// Not included yet (not saved to this project's Assets): ${skipped.join(', ')} - open or save this game in a project folder, replace it once to save it, then generate again.`);
   lines.push('');
   if (anyHolo) lines.push(`# (() => { if (!document.getElementById('volt-ui-holo-style')) { const st = document.createElement('style'); st.id = 'volt-ui-holo-style'; st.textContent = ${jstr(SPECIAL_BG_CSS)}; document.head.appendChild(st); } })();`);
+  const stateCss = doc.screens.map((sc) => sc.elements.map((el) => stateCssFor(el, '#ui_el_' + el.id)).join('')).join('');
+  if (stateCss) lines.push(`# (() => { let st = document.getElementById('volt-ui-state-style'); if (!st) { st = document.createElement('style'); st.id = 'volt-ui-state-style'; document.head.appendChild(st); } st.textContent = ${jstr(stateCss)}; })();`);
   if (anyAnim) lines.push(`# (() => { if (!document.getElementById('volt-ui-anim-style')) { const st = document.createElement('style'); st.id = 'volt-ui-anim-style'; st.textContent = ${jstr(ANIM_CSS)}; document.head.appendChild(st); } })();`);
   if (multi) {
     lines.push('# window.__voltUiNameToId = window.__voltUiNameToId || {};');
@@ -1564,12 +1740,15 @@ function genVoltLines() {
       // Box and Shape are both just a styled, optionally-labelled div - a
       // shape only differs in its outline (clip-path or border-radius:50%,
       // both already baked into `style` by styleFor()).
-      if (el.kind === 'box' || el.kind === 'shape') lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)}; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      if (el.kind === 'box' || el.kind === 'shape') {
+        const tag = el.kind === 'box' && HEADING_TAGS.has(el.tag) ? el.tag : 'div';
+        lines.push(`# (() => { const v = document.createElement('${tag}'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
       else if (el.kind === 'prompt') {
         const name = el.name || ('Prompt ' + el.id);
         const extra = 'align-items:center;justify-content:center;gap:8px;' + (el.startHidden ? 'display:none;' : '');
         lines.push(`# window.__voltUiElMap[${jstr(name)}] = ${el.id};`);
-        lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; const k = document.createElement('span'); k.textContent = ${jstr(el.keyLabel || 'E')}; k.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:1.8em;padding:.15em .4em;border-radius:5px;background:#fff;color:#111;font-weight:700;font-size:.9em;border:2px solid rgba(0,0,0,.25);flex:none'; const l = document.createElement('span'); l.textContent = ${jstr(el.text || '')}; v.appendChild(k); v.appendChild(l); ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; const k = document.createElement('span'); k.textContent = ${jstr(el.keyLabel || 'E')}; k.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:1.8em;padding:.15em .4em;border-radius:5px;background:#fff;color:#111;font-weight:700;font-size:.9em;border:2px solid rgba(0,0,0,.25);flex:none'; const l = document.createElement('span'); l.textContent = ${jstr(el.text || '')}; v.appendChild(k); v.appendChild(l);${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
       else if (el.kind === 'dialogue') {
         const name = el.name || ('Dialogue ' + el.id);
@@ -1578,7 +1757,7 @@ function genVoltLines() {
         const speakerCode = (variant === 'dialogue' && el.speaker) ? `const sp = document.createElement('div'); sp.style.cssText = 'font-weight:700;opacity:.85'; sp.textContent = ${jstr(el.speaker)}; v.appendChild(sp); v.__voltSpeakerEl = sp; ` : '';
         const durAttr = variant === 'toast' ? `v.dataset.duration = ${jstr(String(el.toastDuration || 2600))}; ` : '';
         lines.push(`# window.__voltUiElMap[${jstr(name)}] = ${el.id};`);
-        lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; ${durAttr}${speakerCode}const b = document.createElement('div'); b.textContent = ${jstr(el.text || '')}; v.appendChild(b); v.__voltTextEl = b; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; ${durAttr}${speakerCode}const b = document.createElement('div'); b.textContent = ${jstr(el.text || '')}; v.appendChild(b); v.__voltTextEl = b;${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
       else if (el.kind === 'tracker') {
         const name = el.name || ('Tracker ' + el.id);
@@ -1588,16 +1767,16 @@ function genVoltLines() {
           const extra = 'position:relative;overflow:hidden;' + (el.startHidden ? 'display:none;' : '');
           const pct = clamp(Number(el.trackerValue) || 0, 0, 100);
           const labelCode = el.showLabel ? `const lb = document.createElement('div'); lb.style.cssText = 'position:relative;z-index:1;display:flex;align-items:center;justify-content:center;height:100%;font-weight:600;'; lb.textContent = ${jstr(Math.round(pct) + '%')}; v.appendChild(lb); v.__voltLabelEl = lb; ` : '';
-          lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; const f = document.createElement('div'); f.style.cssText = ${jstr(`position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:${cssVal(el.barColor, '#7db8ff')};transition:width .2s ease`)}; v.appendChild(f); v.__voltFillEl = f; ${labelCode}${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+          lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.style.cssText = ${jstr(style + extra)}; const f = document.createElement('div'); f.style.cssText = ${jstr(`position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:${cssVal(el.barColor, '#7db8ff')};transition:width .2s ease`)}; v.appendChild(f); v.__voltFillEl = f; ${labelCode}${a11yFor(el, 'v').trim()} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
         } else {
           const extra = el.startHidden ? 'display:none;' : '';
-          lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.textContent = ${jstr(el.text || '')}; v.style.cssText = ${jstr(style + extra)}; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+          lines.push(`# (() => { const v = document.createElement('div'); v.id = 'ui_el_${el.id}'; ${setClass}v.textContent = ${jstr(el.text || '')}; v.style.cssText = ${jstr(style + extra)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
         }
       }
       else if (isMediaKind(el.kind) && el.src) {
         const mv = mediaVar(el);
         const mediaCls = cls ? `${mv}.className = ${jstr(cls)}; ` : '';
-        lines.push(`# ${mediaCls}${mv}.style.cssText = ${jstr(style)}; ${target}.appendChild(${mv});${videoPlaybackFor(el, mv)}${animExtraFor(el, mv)}`);
+        lines.push(`# ${mediaCls}${mv}.style.cssText = ${jstr(style)};${a11yFor(el, mv)} ${target}.appendChild(${mv});${videoPlaybackFor(el, mv)}${animExtraFor(el, mv)}`);
       }
       else if (el.kind === 'button') {
         const action = el.action || 'script';
@@ -1617,7 +1796,8 @@ function genVoltLines() {
         // in `style` when they have, and this would otherwise override it
         // (later properties win in an inline style string).
         const borderReset = (Math.max(0, Number(el.borderWidth) || 0) > 0 ? 'cursor:pointer;' : 'border:0;cursor:pointer;') + (game ? 'pointer-events:auto;' : '');
-        lines.push(`# (() => { const v = document.createElement('button'); ${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} }; ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        const btnId = stateCssFor(el, 'x') ? `v.id = 'ui_el_${el.id}'; ` : '';
+        lines.push(`# (() => { const v = document.createElement('button'); ${btnId}${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} };${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
     }
   }
@@ -1658,9 +1838,10 @@ function genCode() { const lines = genVoltLines(); return lines.length ? lines.j
 // (Assets/...), so save the page in the project folder for them to load.
 function genHtmlPage() {
   const js = genPlainCode(); if (!js) return '';
-  const title = (doc.screens[0] && doc.screens[0].name) || 'Page';
+  const title = doc.pageTitle || (doc.screens[0] && doc.screens[0].name) || 'Page';
+  const desc = doc.pageDescription ? `<meta name="description" content="${esc(doc.pageDescription)}">\n` : '';
   return '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-    + `<title>${esc(title)}</title>\n<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>\n</head>\n<body>\n<script>\n`
+    + desc + `<title>${esc(title)}</title>\n<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>\n</head>\n<body>\n<script>\n`
     + js.replace(/<\/script/gi, '<\\/script') + '<' + '/script>\n</body>\n</html>\n'; // split so this file's own <script> block isn't closed early
 }
 // Link buttons: web addresses, relative pages/files, #anchors and mailto/tel
