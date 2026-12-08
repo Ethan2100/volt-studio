@@ -1220,6 +1220,8 @@ const BUILTINS = {
   envVar: 1,     // envVar(name) -> an environment variable's value, or "" if it isn't set
   fetchText: 1,  // fetchText(url) -> downloads a URL and returns its text
   clock: 0,      // clock() -> the time now as text, like "14:05"   (#js and #html)
+  secondsUntil: 1, // secondsUntil("2027-01-16 18:00") -> whole seconds until then (0 once it's passed)
+  currentPage: 0,  // currentPage() -> the name of the page being shown (#html websites)
 };
 
 // Names that would clash with Volt, C++, Python, Ruby or JavaScript.
@@ -1351,12 +1353,14 @@ const WEB_CSS = `  /* website pieces */
   .volt-menu a:hover { border-color: color-mix(in srgb, currentColor 55%, transparent); }
   .volt-menu a.on { background: var(--volt-accent, #2b5fd9); color: var(--volt-on-accent, #fff); border-color: transparent; }
   .volt-page { animation: voltPageIn .22s ease-out; }
+  .volt-page.volt-again { animation: none; }
   @keyframes voltPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .volt-page { animation: none; } }
   .volt-heading { font-size: 1.45em; margin: 26px 0 10px; }
+  .volt-card > .volt-heading:first-child { margin-top: 0; }
   .volt-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; margin: 14px 0; }
   .volt-row > * { flex: 1 1 220px; }
-  .volt-card { padding: 18px 20px; margin: 12px 0; border-radius: 14px; background: color-mix(in srgb, var(--volt-main, #ffffff) 82%, white); border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 12%, transparent); box-shadow: 0 1px 0 color-mix(in srgb, var(--volt-ink, #1d2130) 6%, transparent); }
+  .volt-card { padding: 18px 20px; margin: 12px 0; border-radius: 14px; background: var(--volt-card, color-mix(in srgb, var(--volt-main, #ffffff) 82%, white)); border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 12%, transparent); box-shadow: 0 1px 0 color-mix(in srgb, var(--volt-ink, #1d2130) 6%, transparent); }
   .volt-row > .volt-card { margin: 0; }
   .volt-row > button { flex: 0 0 auto; margin: 0; }   /* buttons in a row keep their own size */
   .volt-row.volt-cols { display: grid; grid-template-columns: repeat(var(--volt-cols), minmax(0, 1fr)); align-items: stretch; }
@@ -1365,14 +1369,16 @@ const WEB_CSS = `  /* website pieces */
   .volt-picture { display: block; max-width: 100%; height: auto; border-radius: 10px; margin: 8px 0; }
   .volt-field, .volt-choose, .volt-slider { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
   .volt-field-label { font-weight: 600; font-size: .92em; }
-  .volt-field input, .volt-field textarea { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 28%, transparent); background: color-mix(in srgb, var(--volt-main, #ffffff) 70%, white); color: inherit; max-width: 420px; }
+  .volt-field input, .volt-field textarea { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 28%, transparent); background: var(--volt-input, color-mix(in srgb, var(--volt-main, #ffffff) 70%, white)); color: inherit; max-width: 420px; }
+  .volt-choose select { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--volt-ink, #1d2130) 28%, transparent); background: var(--volt-input, color-mix(in srgb, var(--volt-main, #ffffff) 70%, white)); color: inherit; max-width: 420px; }
+  .volt-choose select:focus-visible { outline: 3px solid color-mix(in srgb, var(--volt-accent, #2b5fd9) 55%, transparent); outline-offset: 2px; }
   .volt-field textarea { min-height: 90px; resize: vertical; }
   .volt-field input:focus-visible, .volt-field textarea:focus-visible, .volt-options button:focus-visible, .volt-check input:focus-visible { outline: 3px solid color-mix(in srgb, var(--volt-accent, #2b5fd9) 55%, transparent); outline-offset: 2px; }
   .volt-options { display: flex; flex-wrap: wrap; gap: 8px; }
   .volt-options button { margin: 0; background: transparent !important; color: inherit !important; border: 1.5px solid color-mix(in srgb, var(--volt-ink, #1d2130) 30%, transparent); font-weight: 600; }
   .volt-options button.on { background: var(--volt-ink, #1d2130) !important; color: var(--volt-main, #ffffff) !important; border-color: transparent; }
-  .volt-check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-weight: 600; cursor: pointer; }
-  .volt-check input { width: 18px; height: 18px; accent-color: var(--volt-accent, #2b5fd9); }
+  .volt-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; font-weight: 600; cursor: pointer; }
+  .volt-check input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--volt-accent, #2b5fd9); }
   .volt-slider .volt-slider-row { display: flex; align-items: center; gap: 12px; max-width: 420px; }
   .volt-slider input { flex: 1; accent-color: var(--volt-accent, #2b5fd9); }
   .volt-slider output { min-width: 3ch; font-weight: 700; text-align: right; }
@@ -1404,12 +1410,22 @@ const WEB_RUNTIME = [
   "  if (!__pages.length || __stopped) return;",
   "  const s = decodeURIComponent(location.hash.slice(1));",
   "  const pg = __pages.find((p) => p.slug === s) || __pages[0];",
-  "  const view = document.createElement('section'); view.className = 'volt-page'; view.dataset.page = pg.slug;",
+  "  // going to the page you're already on redraws it: keep the scroll position",
+  "  // and the box being typed in, so a search box can filter as you type",
+  "  const again = __curPage === pg && __pageHost.firstChild;",
+  "  let focus = null;",
+  "  if (again) { const all = [...__pageHost.querySelectorAll('input, textarea, button, select')]; const a = document.activeElement; const i = all.indexOf(a); if (i >= 0) focus = { i, s: a.selectionStart, e: a.selectionEnd }; }",
+  "  const view = document.createElement('section'); view.className = 'volt-page' + (again ? ' volt-again' : ''); view.dataset.page = pg.slug;",
   "  __pageHost.replaceChildren(view); __curPage = pg; __target = view; __showEl = null;",
   "  __menus.forEach(__markMenu);",
   "  document.title = __siteTitle ? (pg === __pages[0] ? __siteTitle : pg.name + ' · ' + __siteTitle) : pg.name;",
-  "  window.scrollTo(0, 0);",
+  "  const y = scrollY; if (!again) window.scrollTo(0, 0);",
   "  try { await pg.fn(); } catch (e) { __error(e); }",
+  "  if (again) {",
+  "    if (scrollY !== y) window.scrollTo(0, y);",
+  "    const el = focus && view.querySelectorAll('input, textarea, button, select')[focus.i];",
+  "    if (el) { el.focus({ preventScroll: true }); try { if (focus.s != null) el.setSelectionRange(focus.s, focus.e); } catch (e) { /* not a text box */ } }",
+  "  }",
   "}",
   "addEventListener('hashchange', () => { __route(); });",
   "const __menus = [];",
@@ -1447,9 +1463,17 @@ const WEB_RUNTIME = [
   "function __choose(label, options, get, set, onChange) {",
   "  const w = document.createElement('div'); w.className = 'volt-choose';",
   "  const t = __label(label); t.id = 'volt-c' + Math.random().toString(36).slice(2); w.appendChild(t);",
+  "  const list = Array.isArray(options) ? options : [options];",
+  "  if (list.length > 8) {   // lots of choices: a drop-down list instead of a wall of buttons",
+  "    const sel = document.createElement('select'); sel.setAttribute('aria-labelledby', t.id);",
+  "    for (const o of list) { const op = document.createElement('option'); op.value = String(o); op.textContent = String(o); sel.appendChild(op); }",
+  "    sel.value = String(get());",
+  "    sel.addEventListener('change', () => { set(sel.value); __changed(onChange); });",
+  "    w.appendChild(sel); __add(w); return;",
+  "  }",
   "  const row = document.createElement('div'); row.className = 'volt-options'; row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-labelledby', t.id);",
   "  const mark = () => row.querySelectorAll('button').forEach((b) => { const on = b.dataset.v === String(get()); b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });",
-  "  for (const o of (Array.isArray(options) ? options : [options])) {",
+  "  for (const o of list) {",
   "    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.textContent = String(o); b.dataset.v = String(o);",
   "    b.addEventListener('click', () => { set(String(o)); mark(); __changed(onChange); });",
   "    row.appendChild(b);",
@@ -1491,7 +1515,10 @@ const WEB_RUNTIME = [
   "  r.setProperty('--volt-main', String(main)); r.setProperty('--volt-ink', String(ink)); r.setProperty('--volt-accent', String(accent));",
   "  // text on accent buttons: whichever of ink/white reads better",
   "  r.setProperty('--volt-on-accent', lum(accent) > 0.4 ? String(ink) : '#ffffff');",
-  "  r.colorScheme = lum(main) > 0.4 ? 'light' : 'dark';",
+  "  const light = lum(main) > 0.4; r.colorScheme = light ? 'light' : 'dark';",
+  "  // cards and boxes sit a little lighter than a light page, or a little lighter than a dark one",
+  "  r.setProperty('--volt-card', light ? 'color-mix(in srgb, ' + main + ' 80%, white)' : 'color-mix(in srgb, ' + main + ' 92%, ' + ink + ')');",
+  "  r.setProperty('--volt-input', light ? 'color-mix(in srgb, ' + main + ' 65%, white)' : 'color-mix(in srgb, ' + main + ' 82%, black)');",
   "  document.body.classList.add('volt-themed');",
   "}",
 ];
@@ -2395,7 +2422,7 @@ function generate(ast, target = 'cpp', options = {}) {
       case 'Member': return floatFields.has(e.field) ? 'float' : 'any';
       case 'StructLit': return 'any';
       case 'Call':
-        if (['text', 'upper', 'lower', 'trim', 'part', 'join', 'readFile', 'envVar', 'fetchText'].includes(e.name)) return 'text';
+        if (['text', 'upper', 'lower', 'trim', 'clock', 'currentPage', 'part', 'join', 'readFile', 'envVar', 'fetchText'].includes(e.name)) return 'text';
         if (e.name === 'split') return 'list';
         if (['sin', 'cos'].includes(e.name)) return 'float';
         if (e.name === 'saved') return e.args[1] && e.args[1].kind === 'List' ? 'list' : 'any';
@@ -3016,6 +3043,12 @@ function generate(ast, target = 'cpp', options = {}) {
         case 'clock':
           jsOnly("'clock'", e.line);
           return { code: `new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })`, type: 'text' };
+        case 'secondsUntil':
+          jsOnly("'secondsUntil'", e.line);
+          return { code: `Math.max(0, Math.floor((new Date(String(${a}).trim().replace(' ', 'T')) - Date.now()) / 1000) || 0)`, type: 'num' };
+        case 'currentPage':
+          htmlOnly("'currentPage'", e.line); usesWeb = true;
+          return { code: `(__curPage ? __curPage.name : '')`, type: 'text' };
         case 'fetchText':
           jsOnly("'fetchText'", e.line);
           return { code: `(await (await fetch(${a})).text())`, type: 'text' };

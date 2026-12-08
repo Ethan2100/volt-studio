@@ -9,14 +9,15 @@
   const ATOMS = ['true', 'false', 'uptime'];
   const INPUTS = ['ask'];
   const LOGIC = ['and', 'or', 'not'];
-  const BUILTINS = ['random', 'abs', 'min', 'max', 'constrain', 'map', 'number', 'text', 'length', 'upper', 'lower', 'contains', 'part', 'sign', 'held', 'saved', 'touchscreen', 'dist', 'lerp', 'overlaps'];
+  const BUILTINS = ['random', 'abs', 'min', 'max', 'constrain', 'map', 'number', 'text', 'length', 'upper', 'lower', 'contains', 'part', 'sign', 'held', 'saved', 'touchscreen', 'dist', 'lerp', 'overlaps', 'trim', 'clock', 'secondsUntil', 'currentPage'];
   const word = (list) => new RegExp(`\\b(?:${list.join('|')})\\b`);
 
   CodeMirror.defineSimpleMode('volt', {
     start: [
       { regex: /\/\/.*/, token: 'comment' },
       { regex: /#(?:c\+\+|cpp|arduino|python|py|micropython|ruby|rb|js|javascript|node|html|web)\s*$/i, token: 'meta', sol: true },
-      { regex: /(\s*)(button|title|html)(?=\s+[^=\s(])/, token: [null, 'keyword'], sol: true },
+      { regex: /(\s*)(button|title|html|page|go|menu|heading|tell|row|card|field|choose|checkbox|slider|picture|theme)(?=\s+[^=\s(.])/, token: [null, 'keyword'], sol: true },
+      { regex: /\b(confirm)(?=\s+")/, token: 'builtin' },
       { regex: /(\s*)(canvas|image|sprite|draw|paint|box|write|camera|touchpad|music|save|audio|sound|volume|add|remove|world3d|clear3d|camera3d|render3d|move3d|turn3d|show3d|glow3d|torch3d|model3d|anim3d|fx3d|shine3d|burst3d|look3d)(?=\s+[^=\s(\[+\-*\/])/, token: [null, 'keyword'], sol: true },
       { regex: /(every)(\s+)(frame)\b/, token: ['keyword', null, 'qualifier'] },
       { regex: /(for)(\s+)(each)(\s+)([A-Za-z_]\w*)(\s+)(in)\b/, token: ['keyword', null, 'qualifier', null, 'variable', null, 'qualifier'] },
@@ -79,6 +80,19 @@
     { text: 'when key "k" pressed {\n  \n}', label: 'when key "…" pressed { } (html)' },
     { text: 'title "My page"', label: 'title "…" (html)' },
     { text: 'html "<b>bold</b>"', label: 'html "…" (html)' },
+    { text: 'page "Home" {\n  \n}', label: 'page "…" { } (website)' },
+    { text: 'menu "Home", "Order"', label: 'menu "…", "…" (website)' },
+    { text: 'go "Order"', label: 'go "…" (website: show a page)' },
+    { text: 'heading "Section"', label: 'heading "…" (website)' },
+    { text: 'row {\n  card {\n    \n  }\n}', label: 'row { card { } } (website)' },
+    { text: 'field name "Your name"', label: 'field … "label" (website)' },
+    { text: 'choose size "Size" from ["Small", "Medium", "Large"]', label: 'choose … from […] (website)' },
+    { text: 'checkbox agreed "I agree"', label: 'checkbox … "label" (website)' },
+    { text: 'slider tip "Tip (%)" from 0 to 25', label: 'slider … from … to … (website)' },
+    { text: 'if confirm "Are you sure?" {\n  \n}', label: 'if confirm "…" { } (website popup)' },
+    { text: 'tell "Saved!"', label: 'tell "…" (website popup)' },
+    { text: 'picture "photo.png", "What it shows"', label: 'picture "…" (website)' },
+    { text: 'theme "#E8D9BF", "#2B1B12", "#B23A48"', label: 'theme main, ink, accent (website)' },
     { text: 'import "lib.volt"', label: 'import "…" (reuse another .volt file)' },
     { text: 'Player = type { name: string, health: int, speed: float }', label: 'Name = type { field: kind } (html)' },
     { text: 'let hero = Player { name: "Hero", health: 100, speed: 2 }', label: 'Name { field: value } (html)' },
