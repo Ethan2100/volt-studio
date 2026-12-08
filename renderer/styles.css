@@ -246,6 +246,24 @@ select option { background: var(--panel-2); color: var(--text); }
 .CodeMirror-hints { background: var(--panel-2); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font: 13px var(--mono); border-radius: 8px; padding: 4px; }
 .CodeMirror-hint { color: var(--text); border-radius: 5px; padding: 3px 8px; }
 li.CodeMirror-hint-active { background: var(--accent-dim); color: var(--accent); }
+/* code intelligence (intellisense.js) */
+.CodeMirror-hint .h-word { margin-right: 12px; }
+.CodeMirror-hint .h-sig { color: var(--faint); font-size: 11.5px; float: right; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li.CodeMirror-hint-active .h-sig { color: var(--muted); }
+.sense-tip { position: fixed; z-index: 60; max-width: 460px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); padding: 8px 10px; font: 12.5px/1.45 var(--ui); color: var(--text); pointer-events: none; }
+.sense-tip code { font: 12.5px var(--mono); color: var(--accent); white-space: pre-wrap; }
+.sense-tip div { margin-top: 4px; color: var(--muted); }
+.sense-tip hr { border: 0; border-top: 1px solid var(--border); margin: 7px 0; }
+.sense-tip .more { font-size: 11px; color: var(--faint); }
+.sense-sig { padding: 4px 8px; }
+.sense-flash { background: var(--accent-dim); transition: background .6s; }
+.sense-pick { position: fixed; z-index: 70; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, 90vw); background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); overflow: hidden; }
+.sense-pick input { width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 10px 12px; font: 14px var(--ui); outline: none; }
+.sense-pick-list { max-height: 50vh; overflow: auto; padding: 4px; }
+.sense-pick-item { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: 13px var(--mono); color: var(--text); }
+.sense-pick-item small { color: var(--faint); font: 11.5px var(--ui); }
+.sense-pick-item.on { background: var(--accent-dim); color: var(--accent); }
+.sense-pick-empty { padding: 10px; color: var(--muted); font: 13px var(--ui); }
 .hint-snippet { color: #9ece6a; }
 .hint-builtin { color: #4fd6be; }
 .hint-name { color: #f7768e; }

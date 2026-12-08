@@ -135,6 +135,19 @@ const editor = CodeMirror($('editor'), {
 // Faded suggestions after the cursor (see ghost.js); Tab accepts
 const ghost = window.VoltGhost.attach(editor, () => state.target);
 
+// Completions as you type, hover docs, signature hints, F12 / Ctrl+click to
+// a definition (this file, other open files, or the project), Ctrl+Shift+O
+// for this file's symbols - see intellisense.js.
+const sense = window.VoltSense.attach(editor, {
+  getReference: () => api.reference(),
+  otherDocs: () => state.documents.filter((d) => d !== state.activeDoc && d.relativePath).map((d) => ({ relativePath: d.relativePath, text: d.cm ? d.cm.getValue() : '' })),
+  projectFiles: () => state.projectFiles || [],
+  readFile: (rel) => api.readProjectScript(state.projectRoot, rel),
+  openFile: (rel) => openProjectFile(rel),
+  ghost,
+  toast: (msg) => toast(msg),
+});
+
 const output = CodeMirror($('output'), {
   mode: 'text/x-c++src',
   theme: 'volt',
