@@ -1323,7 +1323,23 @@ window.addEventListener('message', (ev) => {
         }
       }
       if (!replaced) {
-        if (targetIsVisible) {
+        // Never paste above the program's target line (#html, #js...): the
+        // compiler reads the first non-comment line as the target, so a
+        // generated block landing above it - which happens whenever the
+        // cursor is still at the very top of the file - turned the whole
+        // program into a C++ board sketch.
+        let directiveLine = -1;
+        for (let i = 0; i < targetDoc.lineCount(); i++) {
+          const t = targetDoc.getLine(i).trim();
+          if (t === '' || t.startsWith('//')) continue;
+          if (/^#[A-Za-z][\w+-]*$/.test(t) && !/^#(include|define|ifdef|ifndef|endif|pragma|undef)$/i.test(t)) directiveLine = i;
+          break;
+        }
+        const cur = targetDoc.getCursor('from');
+        if (targetIsVisible && directiveLine >= 0 && cur.line <= directiveLine) {
+          const at = { line: directiveLine, ch: targetDoc.getLine(directiveLine).length };
+          targetDoc.replaceRange('\n' + toInsert.replace(/\n$/, ''), at, at);
+        } else if (targetIsVisible) {
           targetDoc.replaceSelection(toInsert);
         } else {
           // There's no cursor to speak of in a document that isn't on

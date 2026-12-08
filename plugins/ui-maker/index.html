@@ -1874,6 +1874,17 @@ function genVoltLines() {
   const anyAnim = doc.screens.some((s) => s.elements.some((el) => animClassFor(el)));
   const anyGameUI = doc.screens.some((s) => s.elements.some((el) => el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker'));
   const lines = ['// --- UI Maker: generated HTML UI - edit freely from here down ---'];
+  // A "Run a script" button calls a function that lives in its own script
+  // file (Scripts/button_2.volt...). Import each of those files here, or the
+  // function doesn't exist in the running game and clicking the button
+  // throws "world_button_2 is not defined". Importing a file twice is
+  // harmless (the compiler skips repeats), so this is safe even when the
+  // game file already imports it.
+  const scriptFiles = [];
+  for (const s of doc.screens) for (const el of s.elements) {
+    if (el.kind === 'button' && (el.action || 'script') === 'script' && el.fn && el.file && /\.volt$/i.test(el.file) && !scriptFiles.includes(el.file)) scriptFiles.push(el.file);
+  }
+  for (const f of scriptFiles) lines.push(`import "${String(f).replace(/["\\]/g, '')}"`);
   const seenMedia = new Set();
   for (const s of doc.screens) for (const el of s.elements) {
     if (isMediaKind(el.kind) && el.src && !seenMedia.has(el.id)) {
@@ -2058,6 +2069,7 @@ function toPlainJs(lines) {
     // would throw a ReferenceError on click. Call it only if it's defined.
     if (line.startsWith('# ')) return line.slice(2).replace(/if \(!__stopped\) (\w+)\(\)\.catch\(__error\);/g, (m, fn) => `if (typeof ${fn} === 'function') Promise.resolve().then(${fn}).catch(console.error); else console.warn(${jstr('This button runs the Volt script function "')} + ${jstr(fn)} + ${jstr('", which only exists inside the Volt game.')});`);
     if (line === '#') return '';
+    if (/^import "/.test(line)) return '';   // Volt script files don't exist on a plain page
     return line;
   });
 }
