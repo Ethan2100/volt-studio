@@ -1902,13 +1902,16 @@ function renderProps() {
       else h += '<div class="scriptbox">No script yet - open or save this game in a project folder, then press below.</div><button type="button" data-act="createScript">Create script</button>';
       h += '</div>';
     } else {
-      const others = doc.screens.filter((s) => s.id !== doc.activeScreenId);
+      // Hide/Toggle may also target the screen this button is on (a "back"
+      // button on an overlay has to be able to hide its own overlay); Show
+      // can't meaningfully target it, so that list stays "other screens".
+      const others = action === 'showScreen' ? doc.screens.filter((s) => s.id !== doc.activeScreenId) : doc.screens;
       if (!others.length) {
         h += '<div class="field"><div class="scriptbox">Add another screen first (the "+ Screen" tab above) to pick one here.</div></div>';
       } else {
         const verb = action === 'showScreen' ? 'voltShowScreen' : action === 'hideScreen' ? 'voltHideScreen' : 'voltToggleScreen';
         const current = others.find((s) => s.id === one.targetScreen) || others[0];
-        h += `<div class="field"><label>Target screen</label><select data-f2="targetScreen">${others.map((s) => `<option value="${s.id}"${current && current.id === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+        h += `<div class="field"><label>Target screen</label><select data-f2="targetScreen">${others.map((s) => `<option value="${s.id}"${current && current.id === s.id ? ' selected' : ''}>${esc(s.name)}${s.id === doc.activeScreenId ? ' (this screen)' : ''}</option>`).join('')}</select>
           <div class="scriptbox" style="margin-top:6px">Also callable from any script: <code>${verb}(${esc(JSON.stringify(current ? current.name : ''))})</code></div></div>`;
       }
     }
@@ -2144,7 +2147,7 @@ function wireProps(els, one) {
           // there's only one other screen to pick - not just once the
           // user happens to touch the (already-shown-selected) dropdown.
           if (inp.value !== 'script' && inp.value !== 'link') {
-            const others = doc.screens.filter((s) => s.id !== doc.activeScreenId);
+            const others = inp.value === 'showScreen' ? doc.screens.filter((s) => s.id !== doc.activeScreenId) : doc.screens;
             if (!others.some((s) => s.id === one.targetScreen)) one.targetScreen = others.length ? others[0].id : null;
           }
         }
