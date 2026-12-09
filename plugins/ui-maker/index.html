@@ -2744,10 +2744,15 @@ function genVoltLines() {
     if (multi) lines.push('', `// --- Screen: ${s.name} ---`);
     const tr = SCREEN_TRANSITIONS[s.transition] ? s.transition : '';
     const container = multi || !game || !!tr || !!(s.bg || s.src);
-    // A screen with a background that stretches to fill the real browser
-    // window/display (Website mode, shown at start) wraps its design-width
-    // content in an inner box so existing percent-based element positions
-    // are unaffected; everything else keeps one element = one container div.
+    // A screen shown at start, in Website mode, fills the real browser
+    // window/display edge to edge - not just its background, but its
+    // content too: the inner box is sized to the section's own real
+    // rendered box (position:absolute;inset:0), so every piece's %-based
+    // position/size resolves against the actual window, same as it would
+    // against the design canvas in the editor, and a piece anchored to an
+    // edge (x:0 or x+w:100%) genuinely reaches that edge on any screen
+    // size - rather than being capped at the original design width and
+    // left centred with background showing on either side.
     const fullBleed = container && !game && s.visibleAtStart;
     const target = !container ? root : fullBleed ? `(document.querySelector('#ui_screen_${s.id} > .volt-ui-inner') || document.body)` : `(document.getElementById('ui_screen_${s.id}') || document.body)`;
     if (multi) lines.push(`# window.__voltUiNameToId[${jstr(s.name)}] = ${s.id};`);
@@ -2759,7 +2764,7 @@ function genVoltLines() {
         : `position:fixed;inset:0;z-index:1000;display:none;${bgColor}`;
       const trAttr = tr ? ` e.setAttribute('data-tr', '${tr}');` : '';
       const bgImgStmt = s.src ? ` e.style.backgroundImage = 'url(' + ${mediaVar(s)}.src + ')'; e.style.backgroundSize = '${s.bgFit === 'contain' ? 'contain' : s.bgFit === 'repeat' ? 'auto' : 'cover'}'; e.style.backgroundRepeat = '${s.bgFit === 'repeat' ? 'repeat' : 'no-repeat'}'; e.style.backgroundPosition = 'center';` : '';
-      const innerStmt = fullBleed ? ` const inner = document.createElement('div'); inner.className = 'volt-ui-inner'; inner.style.cssText = 'position:relative;width:100%;max-width:${s.canvasW}px;margin:0 auto;aspect-ratio:${s.canvasW} / ${s.canvasH}'; e.appendChild(inner);` : '';
+      const innerStmt = fullBleed ? ` const inner = document.createElement('div'); inner.className = 'volt-ui-inner'; inner.style.cssText = 'position:absolute;inset:0'; e.appendChild(inner);` : '';
       lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}';${trAttr}${bgImgStmt}${innerStmt} ${root}.appendChild(e); })();`);
     }
     for (const el of s.elements) {
@@ -2931,7 +2936,12 @@ function genHtmlPage() {
   const title = doc.pageTitle || (doc.screens[0] && doc.screens[0].name) || 'Page';
   const desc = doc.pageDescription ? `<meta name="description" content="${esc(doc.pageDescription)}">\n` : '';
   return '<!doctype html>\n<!-- made with Volt UI Maker -->\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-    + desc + `<title>${esc(title)}</title>\n<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>\n</head>\n<body>\n<script>\n`
+    // color-scheme:light pins the page to a light UA default (form controls,
+    // scrollbars) and - together with an explicit background - stops a
+    // dark-mode browser/OS from painting any unstyled strip of the page
+    // (e.g. above a screen that hasn't set its own background) solid black
+    // instead of leaving it the intended white.
+    + desc + `<title>${esc(title)}</title>\n<style>html{color-scheme:light}body{margin:0;background:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>\n</head>\n<body>\n<script>\n`
     + js.replace(/<\/script/gi, '<\\/script') + '<' + '/script>\n</body>\n</html>\n'; // split so this file's own <script> block isn't closed early
 }
 // Link buttons: web addresses, relative pages/files, #anchors and mailto/tel
