@@ -518,6 +518,75 @@ function addShape() {
   const el = { id: uid(), kind: 'shape', shapeType: 'circle', x: 20 + off, y: 20 + off, w: 16, h: 16, unit: 'pct', bg: '#8bc5ff', bg2: '#ffffff', gradientAngle: 90, color: '#1b1600', padding: 0, radius: 0, fontSize: 16, text: '', borderWidth: 0, borderColor: '#000000' };
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
 }
+// Arrangement: a visible container (App Inventor style) that lays its
+// members out in a row or column with an even gap, inside its own
+// rectangle - unlike a live stack, it's a real piece you can see, move,
+// resize and nest other pieces "inside" (via each member's own
+// `arrangementId`/`arrangementOrder`, set from the member's own property
+// panel, since this editor has no true drag-into-container UI). Because
+// membership is just two extra fields on an ordinary flat element, and
+// reflowArrangement() below only ever rewrites those members' existing
+// x/y/w/h percentages, none of the 3 codegen paths need special-casing
+// for members - only the container itself needs one line in styleFor()'s
+// callers to render as a plain styled box (see the `el.kind === 'box'`
+// checks it's added alongside).
+function addArrangement() {
+  const off = cascade();
+  const n = ui.elements.filter((e) => e.kind === 'arrangement').length + 1;
+  const el = { id: uid(), kind: 'arrangement', name: 'Arrangement ' + n, x: 10 + off, y: 10 + off, w: 50, h: 30, unit: 'pct', bg: '', borderWidth: 1, borderColor: '#9a9a9a', radius: 8, padding: 0, text: '', arrDir: 'row', arrGap: 3, arrAlign: 'start', arrPadding: 3 };
+  // Unshifted (not pushed) so it starts behind whatever gets placed inside
+  // it next - elements later in the array paint on top, the same rule the
+  // layer up/down buttons use.
+  ui.elements.unshift(el);
+  sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+// Repositions an arrangement's members (by arrangementOrder) inside the
+// container's own x/y/w/h rectangle, honoring its direction/gap/align/
+// padding - the same cursor-and-clamp math as reflowStack(), just bounded
+// to a real rectangle instead of the members' own aggregate position.
+function reflowArrangement(arrId) {
+  const container = ui.elements.find((e) => e.id === arrId && e.kind === 'arrangement');
+  if (!container) return;
+  const members = ui.elements.filter((e) => e.arrangementId === arrId).sort((a, b) => (a.arrangementOrder || 0) - (b.arrangementOrder || 0));
+  if (!members.length) return; // nothing to lay out - leave its size as the user left it
+  const dir = container.arrDir === 'col' ? 'col' : 'row';
+  const gap = container.arrGap ?? 3, align = container.arrAlign || 'start', pad = Math.max(0, Number(container.arrPadding) || 0);
+  const mainKey = dir === 'row' ? 'x' : 'y', mainDim = dir === 'row' ? 'w' : 'h';
+  const crossKey = dir === 'row' ? 'y' : 'x', crossDim = dir === 'row' ? 'h' : 'w';
+  // Hugs its contents - the container grows to fit however much its
+  // members need along the main axis, and to the widest/tallest member
+  // across the other - like an App Inventor arrangement or a Figma
+  // auto-layout frame with "hug contents", rather than a fixed box members
+  // could silently spill out of if it were sized by hand instead.
+  const totalMain = members.reduce((s, m) => s + m[mainDim], 0) + gap * (members.length - 1);
+  const maxCross = Math.max(...members.map((m) => m[crossDim]));
+  container[mainDim] = clamp(totalMain + pad * 2, 2, 100 - container[mainKey]);
+  container[crossDim] = clamp(maxCross + pad * 2, 2, 100 - container[crossKey]);
+  const innerMainStart = container[mainKey] + pad;
+  const innerCrossStart = container[crossKey] + pad;
+  const innerCrossExtent = Math.max(0, container[crossDim] - pad * 2);
+  let cursor = innerMainStart;
+  for (const m of members) {
+    m[mainKey] = clamp(cursor, 0, 100 - m[mainDim]);
+    cursor += m[mainDim] + gap;
+    if (align === 'center') m[crossKey] = clamp(innerCrossStart + (innerCrossExtent - m[crossDim]) / 2, 0, 100 - m[crossDim]);
+    else if (align === 'end') m[crossKey] = clamp(innerCrossStart + innerCrossExtent - m[crossDim], 0, 100 - m[crossDim]);
+    else m[crossKey] = clamp(innerCrossStart, 0, 100 - m[crossDim]);
+  }
+}
+// Assigns (or clears, with arrId === null) which arrangement a single
+// element belongs to - the "Place inside" dropdown's handler. Appends to
+// the end of that arrangement's order and reflows it; leaving one
+// arrangement doesn't reflow it, since removing the field left no trace
+// of position in the layout to restore it from.
+function placeInArrangement(id, arrId) {
+  const el = ui.elements.find((e) => e.id === id); if (!el) return;
+  if (arrId == null) { delete el.arrangementId; delete el.arrangementOrder; renderAll(); commit(); persist(); return; }
+  const siblingCount = ui.elements.filter((e) => e.arrangementId === arrId).length;
+  el.arrangementId = arrId; el.arrangementOrder = siblingCount;
+  reflowArrangement(arrId);
+  renderAll(); commit(); persist();
+}
 // Game-UI pieces: unlike a box or button, each of these is given a stable
 // `name` right away and is meant to be shown/hidden/updated from ordinary
 // game code while the player is playing, not just clicked - an interaction
@@ -806,7 +875,12 @@ $('#stage').addEventListener('pointerdown', (e) => {
     // one member of a group on its own when you need to.
     else if (!sel.has(id)) sel = siblingSelectionFor(clicked) || new Set([id]);
     renderAll();
-    const origin = [...sel].map((i) => ui.elements.find((x) => x.id === i)).filter((el) => el && !el.locked).map((el) => ({ el, x: el.x, y: el.y }));
+    const moving = new Set([...sel].map((i) => ui.elements.find((x) => x.id === i)).filter((el) => el && !el.locked));
+    // Dragging an arrangement container drags its members along with it -
+    // unlike a live stack's members, these visually read as "inside" a
+    // real box, so leaving them behind on a move would look broken.
+    for (const el of [...moving]) if (el.kind === 'arrangement') for (const m of ui.elements) if (m.arrangementId === el.id && !m.locked) moving.add(m);
+    const origin = [...moving].map((el) => ({ el, x: el.x, y: el.y }));
     drag = { type: 'move', origin, startX: p.x, startY: p.y };
     $('#stage').setPointerCapture(e.pointerId);
   } else {
@@ -831,6 +905,11 @@ $('#stage').addEventListener('pointermove', (e) => {
     drag.el.w = clamp(drag.startW + dwPct, 2, 100 - drag.el.x);
     drag.el.h = clamp(drag.startH + dhPct, 2, 100 - drag.el.y);
     if (drag.el.stackId != null) reflowStack(drag.el.stackId);
+    // Resizing the container itself re-lays-out its members inside the new
+    // rectangle; resizing a member shifts whatever comes after it, same as
+    // a live stack.
+    if (drag.el.kind === 'arrangement') reflowArrangement(drag.el.id);
+    else if (drag.el.arrangementId != null) reflowArrangement(drag.el.arrangementId);
     renderStage(); renderProps();
   } else if (drag.type === 'marquee') {
     drag.x = p.x; drag.y = p.y;
@@ -902,9 +981,14 @@ function pasteCopies(list, offsetPct) {
     const el = JSON.parse(JSON.stringify(stripRuntime(src)));
     el.id = uid(); delete el.locked;
     delete el.stackId; delete el.stackDir; delete el.stackGap; delete el.stackAlign; delete el.stackOrder;
+    // Same convention as a stack: a duplicated member doesn't carry its
+    // membership over (the container it belonged to usually isn't part of
+    // the same copy), so it comes out as a free-standing piece instead of
+    // silently pointing at someone else's arrangement.
+    delete el.arrangementId; delete el.arrangementOrder;
     el.x = clamp(el.x + offsetPct, 0, 100 - el.w); el.y = clamp(el.y + offsetPct, 0, 100 - el.h);
     if (el.groupId != null) { if (!groupMap.has(el.groupId)) groupMap.set(el.groupId, uid()); el.groupId = groupMap.get(el.groupId); }
-    if (el.name && (el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker')) el.name = el.name + ' copy';
+    if (el.name && (el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker' || el.kind === 'arrangement')) el.name = el.name + ' copy';
     return el;
   });
   ui.elements.push(...made);
@@ -913,8 +997,14 @@ function pasteCopies(list, offsetPct) {
 }
 function deleteSelected() {
   const affected = new Set(selectedEls().map((e) => e.stackId).filter((x) => x != null));
+  const deletedArrIds = new Set(selectedEls().filter((e) => e.kind === 'arrangement').map((e) => e.id));
+  const affectedArrs = new Set(selectedEls().map((e) => e.arrangementId).filter((x) => x != null && !deletedArrIds.has(x)));
   ui.elements = ui.elements.filter((e) => !sel.has(e.id));
+  // Deleting the container un-parents whatever was still inside it (same
+  // idea as unstackSelected()); deleting a member reflows whoever's left.
+  if (deletedArrIds.size) for (const e of ui.elements) if (deletedArrIds.has(e.arrangementId)) { delete e.arrangementId; delete e.arrangementOrder; }
   sel = new Set();
+  for (const aid of affectedArrs) reflowArrangement(aid);
   for (const sid of affected) reflowStack(sid);
   renderAll(); commit(); persist();
 }
@@ -1031,6 +1121,7 @@ function layerLabel(el) {
   if (el.kind === 'prompt') return el.name || 'Prompt';
   if (el.kind === 'dialogue') return el.name || ((el.variant || 'dialogue') === 'toast' ? 'Notification' : 'Dialogue');
   if (el.kind === 'tracker') return el.name || ((el.variant || 'text') === 'bar' ? 'Progress bar' : 'Tracker');
+  if (el.kind === 'arrangement') return el.name || 'Arrangement';
   return el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1));
 }
 function layerIcon(el) {
@@ -1041,6 +1132,7 @@ function layerIcon(el) {
   if (el.kind === 'prompt') return '⌨';
   if (el.kind === 'dialogue') return '❝';
   if (el.kind === 'tracker') return '▰';
+  if (el.kind === 'arrangement') return '▦';
   return '▭';
 }
 function renderLayers() {
@@ -1077,7 +1169,7 @@ function presetSwatchStyle(el) {
 function saveSelectionAsPreset() {
   const ids = [...sel]; if (ids.length !== 1) return;
   const el = ui.elements.find((e) => e.id === ids[0]); if (!el) return;
-  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId', 'locked', 'stackId', 'stackDir', 'stackGap', 'stackAlign', 'stackOrder']);
+  const exclude = new Set(['id', 'x', 'y', 'file', 'fn', 'scriptPending', 'localPreview', 'groupId', 'locked', 'stackId', 'stackDir', 'stackGap', 'stackAlign', 'stackOrder', 'arrangementId', 'arrangementOrder']);
   const copy = {}; for (const k in el) if (!exclude.has(k)) copy[k] = el[k];
   doc.presets.push({ id: uid(), name: layerLabel(el) || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1)), el: copy });
   renderPresets(); commit(); persist();
@@ -1216,7 +1308,34 @@ function renderProps() {
       h += `<div class="field"><label>Arrange as a live stack</label><div class="row"><button type="button" data-act="stackRow">→ Row</button><button type="button" data-act="stackCol">↓ Column</button></div><div style="color:var(--muted);font-size:11px;margin-top:4px">Keeps an even gap and shifts the others when one is resized, added or removed.</div></div>`;
     }
   }
+  // "Place inside": since this editor has no drag-and-drop-into-container
+  // UI (the data model is a flat list, not a tree), this dropdown is how a
+  // piece joins an Arrangement - pick one by name, or "Not in an
+  // arrangement" to leave it a free-standing piece again.
+  if (one && one.kind !== 'arrangement') {
+    const arrs = ui.elements.filter((e) => e.kind === 'arrangement');
+    if (arrs.length) {
+      h += `<div class="field"><label>Place inside</label><select data-arrplace>
+        <option value=""${one.arrangementId == null ? ' selected' : ''}>Not in an arrangement</option>
+        ${arrs.map((a) => `<option value="${a.id}"${one.arrangementId === a.id ? ' selected' : ''}>${esc(a.name || 'Arrangement')}</option>`).join('')}
+      </select></div>`;
+    }
+  }
   h += gClose;
+  if (one && one.kind === 'arrangement') {
+    h += `<div class="field"><label>Name</label><input type="text" data-f="name" value="${esc(one.name || '')}" placeholder="Arrangement"></div>`;
+    const dirv = one.arrDir === 'col' ? 'col' : 'row';
+    h += `<div class="field"><label>Direction</label><div class="row"><button type="button" data-arrdir="row" class="${dirv === 'row' ? 'on' : ''}">→ Row</button><button type="button" data-arrdir="col" class="${dirv === 'col' ? 'on' : ''}">↓ Column</button></div></div>`;
+    h += `<div class="field"><label>Gap between pieces (%)</label><input type="number" min="0" max="30" step="0.5" data-arrgap value="${one.arrGap ?? 3}"></div>`;
+    h += `<div class="field"><label>Inner padding (%)</label><input type="number" min="0" max="30" step="0.5" data-arrpadding value="${one.arrPadding ?? 3}"></div>`;
+    h += `<div class="field"><label>Align contents</label><select data-arralign>
+      <option value="start"${(one.arrAlign || 'start') === 'start' ? ' selected' : ''}>${dirv === 'row' ? 'Top' : 'Left'}</option>
+      <option value="center"${one.arrAlign === 'center' ? ' selected' : ''}>Centre</option>
+      <option value="end"${one.arrAlign === 'end' ? ' selected' : ''}>${dirv === 'row' ? 'Bottom' : 'Right'}</option>
+    </select></div>`;
+    const memberCount = ui.elements.filter((e) => e.arrangementId === one.id).length;
+    h += `<div class="field"><div class="hint">${memberCount ? memberCount + ' piece' + (memberCount === 1 ? '' : 's') + ' placed inside - sizes itself to fit them, so width/height above follow automatically.' : 'Empty - select a piece and use its "Place inside" field to add one.'}</div></div>`;
+  }
   if (one && one.kind === 'shape') {
     const shapeType = one.shapeType || 'rectangle';
     h += `<div class="field"><label>Shape</label><select data-f5="shapeType">
@@ -1666,6 +1785,31 @@ function wireProps(els, one) {
   });
   box.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => alignSelected(b.dataset.align)));
   box.querySelectorAll('[data-dist]').forEach((b) => b.addEventListener('click', () => distributeSelected(b.dataset.dist)));
+  box.querySelectorAll('[data-arrplace]').forEach((selEl) => {
+    selEl.addEventListener('change', () => { if (!one) return; placeInArrangement(one.id, selEl.value ? Number(selEl.value) : null); });
+  });
+  box.querySelectorAll('[data-arrdir]').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (!one || one.kind !== 'arrangement') return;
+      one.arrDir = b.dataset.arrdir; reflowArrangement(one.id); renderStage(); renderProps(); commit(); persist();
+    });
+  });
+  box.querySelectorAll('[data-arrgap]').forEach((inp) => {
+    const apply = () => { if (!one || one.kind !== 'arrangement') return; one.arrGap = Math.max(0, Number(inp.value) || 0); reflowArrangement(one.id); renderStage(); persist(); };
+    inp.addEventListener('input', apply);
+    inp.addEventListener('change', () => { apply(); commit(); });
+  });
+  box.querySelectorAll('[data-arrpadding]').forEach((inp) => {
+    const apply = () => { if (!one || one.kind !== 'arrangement') return; one.arrPadding = Math.max(0, Number(inp.value) || 0); reflowArrangement(one.id); renderStage(); persist(); };
+    inp.addEventListener('input', apply);
+    inp.addEventListener('change', () => { apply(); commit(); });
+  });
+  box.querySelectorAll('[data-arralign]').forEach((selEl) => {
+    selEl.addEventListener('change', () => {
+      if (!one || one.kind !== 'arrangement') return;
+      one.arrAlign = selEl.value; reflowArrangement(one.id); renderStage(); renderProps(); commit(); persist();
+    });
+  });
 }
 function renderAll() { renderStage(); renderLayers(); renderProps(); renderPresets(); syncVisibleCheckbox(); updateUndoButtons(); }
 function fillPresetSelect() {
@@ -2102,7 +2246,7 @@ function genVoltLines() {
       // Box and Shape are both just a styled, optionally-labelled div - a
       // shape only differs in its outline (clip-path or border-radius:50%,
       // both already baked into `style` by styleFor()).
-      if (el.kind === 'box' || el.kind === 'shape') {
+      if (el.kind === 'box' || el.kind === 'shape' || el.kind === 'arrangement') {
         const tag = el.kind === 'box' && HEADING_TAGS.has(el.tag) ? el.tag : 'div';
         lines.push(`# (() => { const v = document.createElement('${tag}'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
@@ -2265,6 +2409,7 @@ const INSERT_REGISTRY = [
   { id: 'box', label: 'Box', icon: '▭', category: 'Basic', hint: 'Panel, label or readout', run: () => addBox() },
   { id: 'button', label: 'Button', icon: '▣', category: 'Basic', hint: 'Runs a script or link', run: () => addButton() },
   { id: 'shape', label: 'Shape', icon: '◆', category: 'Basic', hint: 'Circle, star, etc.', run: () => addShape() },
+  { id: 'arrangement', label: 'Arrangement', icon: '▦', category: 'Layout', hint: 'Container that rows/columns its contents', run: () => addArrangement() },
   { id: 'image', label: 'Image', icon: '▧', category: 'Media', hint: 'Import a picture', run: () => pickImageAndAdd() },
   { id: 'video', label: 'Video', icon: '▶', category: 'Media', hint: 'Import a video clip', run: () => pickVideoAndAdd() },
   { id: 'prompt', label: 'Prompt', icon: '⌨', category: 'Game', gameOnly: true, hint: 'Key + label, e.g. "E: Open"', run: () => addPrompt() },
