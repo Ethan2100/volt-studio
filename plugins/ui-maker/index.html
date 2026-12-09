@@ -1269,13 +1269,20 @@ function renderProps() {
   const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
   let h = `<h3>${els.length > 1 ? els.length + ' things selected' : one.kind.charAt(0).toUpperCase() + one.kind.slice(1)}</h3>`;
   if (one) { h += unitRow('Position X', one, 'x', ui.canvasW) + unitRow('Position Y', one, 'y', ui.canvasH) + unitRow('Width', one, 'w', ui.canvasW) + unitRow('Height', one, 'h', ui.canvasH); }
-  h += gOpen('pin', 'Pin to screen edges', els.some((e) => (e.anchor && e.anchor !== 'tl') || e.sizeMode || e.keepAspect));
+  h += gOpen('pin', 'Pin to screen edges', els.some((e) => (e.anchor && e.anchor !== 'tl') || e.sizeMode || e.keepAspect || e.stretchX || e.stretchY));
   {
     const a0 = ANCHORS.includes(els[0].anchor) ? els[0].anchor : 'tl';
     const glyph = { tl: '↖', t: '↑', tr: '↗', l: '←', c: '•', r: '→', bl: '↙', b: '↓', br: '↘' };
     h += `<div class="field"><label>Pin to (on other screen shapes)</label><div class="anchorGrid">${ANCHORS.map((k) => `<button type="button" data-anchor="${k}" class="${a0 === k ? 'on' : ''}" title="Stay measured from the ${({ tl: 'top-left corner', t: 'top edge (centred)', tr: 'top-right corner', l: 'left edge (centred)', c: 'centre', r: 'right edge (centred)', bl: 'bottom-left corner', b: 'bottom edge (centred)', br: 'bottom-right corner' })[k]}">${glyph[k]}</button>`).join('')}</div></div>`;
     h += selectField('Size on other screens', 'sizeMode', els[0].sizeMode, [['', 'Scale with the screen'], ['fixed', 'Keep this pixel size']]);
     if (els[0].sizeMode !== 'fixed') h += `<div class="field"><label><input type="checkbox" data-fchk="keepAspect" ${els[0].keepAspect ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Keep proportions (circles stay round)</label></div>`;
+    // Figma-style "stretch" constraints: unlike the anchor point above (which
+    // keeps the piece's own size and just repositions it), these keep BOTH
+    // opposite margins fixed and let the piece's width/height itself grow or
+    // shrink with the screen - the usual way to make a background panel or a
+    // full-width header fill whatever space is actually available.
+    h += `<div class="field"><label><input type="checkbox" data-fchk="stretchX" ${els[0].stretchX ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Stretch to fill width (keeps left &amp; right margins fixed)</label></div>`;
+    h += `<div class="field"><label><input type="checkbox" data-fchk="stretchY" ${els[0].stretchY ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Stretch to fill height (keeps top &amp; bottom margins fixed)</label></div>`;
   }
   h += gClose + gOpen('arrange', 'Arrange');
   if (one) h += `<div class="field"><label>Layer order</label><div class="row"><button type="button" data-lact="back" title="Send to back">⤓ Back</button><button type="button" data-lact="down" title="Move back one">↓</button><button type="button" data-lact="up" title="Move forward one">↑</button><button type="button" data-lact="front" title="Bring to front">⤒ Front</button></div></div>`;
@@ -2106,6 +2113,12 @@ function shapeClipFor(type) {
 //   anchor: tl t tr / l c r / bl b br - which edge(s) it's measured from
 //   sizeMode 'fixed': keep the designed pixel size instead of scaling
 //   keepAspect: scale with the width only, so circles stay circles
+//   stretchX/stretchY: Figma-style "Left & Right"/"Top & Bottom" constraint -
+//   pins BOTH opposite margins instead of a single anchor point, so the
+//   piece's own width/height tracks the available space; takes over that
+//   axis entirely (its own anchor/fixed-size/aspect settings along that
+//   axis don't apply, since there's no single edge or pixel size left to
+//   keep - left+right (or top+bottom) already imply the width (or height)).
 const ANCHORS = ['tl', 't', 'tr', 'l', 'c', 'r', 'bl', 'b', 'br'];
 function positionStyleFor(el, scr) {
   const W = (scr && scr.canvasW) || 1280, H = (scr && scr.canvasH) || 720;
@@ -2115,11 +2128,13 @@ function positionStyleFor(el, scr) {
   const fixed = el.sizeMode === 'fixed';
   const wpx = Math.round(el.w / 100 * W), hpx = Math.round(el.h / 100 * H);
   let s = 'position:absolute;';
-  const tx = col === 'c' ? '-50%' : '0', ty = row === 'm' ? '-50%' : '0';
-  s += col === 'l' ? `left:${round1(el.x)}%;` : col === 'r' ? `right:${round1(100 - el.x - el.w)}%;` : `left:${round1(el.x + el.w / 2)}%;`;
-  s += row === 't' ? `top:${round1(el.y)}%;` : row === 'b' ? `bottom:${round1(100 - el.y - el.h)}%;` : `top:${round1(el.y + el.h / 2)}%;`;
-  s += fixed ? `width:${wpx}px;` : `width:${round1(el.w)}%;`;
-  s += fixed ? `height:${hpx}px;` : el.keepAspect ? `height:auto;aspect-ratio:${wpx} / ${hpx};` : `height:${round1(el.h)}%;`;
+  if (el.stretchX) s += `left:${round1(el.x)}%;right:${round1(100 - el.x - el.w)}%;`;
+  else s += col === 'l' ? `left:${round1(el.x)}%;` : col === 'r' ? `right:${round1(100 - el.x - el.w)}%;` : `left:${round1(el.x + el.w / 2)}%;`;
+  if (el.stretchY) s += `top:${round1(el.y)}%;bottom:${round1(100 - el.y - el.h)}%;`;
+  else s += row === 't' ? `top:${round1(el.y)}%;` : row === 'b' ? `bottom:${round1(100 - el.y - el.h)}%;` : `top:${round1(el.y + el.h / 2)}%;`;
+  s += el.stretchX ? '' : fixed ? `width:${wpx}px;` : `width:${round1(el.w)}%;`;
+  s += el.stretchY ? '' : fixed ? `height:${hpx}px;` : el.keepAspect ? `height:auto;aspect-ratio:${wpx} / ${hpx};` : `height:${round1(el.h)}%;`;
+  const tx = el.stretchX ? '0' : col === 'c' ? '-50%' : '0', ty = el.stretchY ? '0' : row === 'm' ? '-50%' : '0';
   if (tx !== '0' || ty !== '0') s += `translate:${tx} ${ty};`;
   return s + 'box-sizing:border-box;';
 }
