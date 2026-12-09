@@ -23,6 +23,21 @@ button.danger:hover{background:#4a232b}
 body.mode-website .gameOnly{display:none !important}
 body.mode-game .webOnly{display:none !important}
 button.on{background:#3a3417;border-color:var(--accent);color:var(--accent)}
+/* Insert panel - a single searchable popover of every placeable piece,
+   replacing a flat row of toolbar buttons that stopped scaling once the
+   piece count grew past a handful (see addInsertable()). */
+#insertWrap{position:relative;flex:none}
+#insertPanel{display:none;position:absolute;top:calc(100% + 6px);left:0;width:300px;max-height:420px;background:var(--panel);border:1px solid var(--line2);border-radius:var(--radius);box-shadow:var(--shadow-md);z-index:20;flex-direction:column;overflow:hidden}
+#insertPanel.open{display:flex}
+#insertSearch{margin:8px}
+#insertList{flex:1;overflow:auto;padding:0 4px 8px}
+.insertCat{padding:8px 10px 3px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.insertItem{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:var(--radius-sm);cursor:pointer}
+.insertItem:hover,.insertItem.hl{background:var(--panel3)}
+.insertItem .ic{width:18px;text-align:center;flex:none;font-size:14px}
+.insertItem .lb{flex:1;font-size:12.5px}
+.insertItem .hint{font-size:10.5px;color:var(--muted);max-width:140px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#insertEmpty{padding:16px 12px;color:var(--muted);font-size:12px;text-align:center}
 input,select,textarea{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-sm);padding:5px 7px;width:100%;user-select:text;transition:border-color .12s}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent2);box-shadow:0 0 0 2px rgba(125,184,255,.18)}
 input[type=color]{cursor:pointer}
@@ -176,17 +191,13 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
         <button type="button" data-mode="game" title="Building a game's HUD and menus (World Studio / a Volt game): the UI floats above the game, the HUD lets clicks through to the game, and prompts/dialogue are available">🎮 Game</button>
         <button type="button" data-mode="website" title="Building a web page: each screen becomes a section of the page (popups become overlays), web screen sizes, link buttons and a full HTML page export">🌐 Website</button>
       </div>
-      <div class="toolGroup">
-        <button id="addBoxBtn" title="Add a positioned box - use it for panels, labels or HUD readouts">▭ Box</button>
-        <button id="addButtonBtn" title="Add a button wired to its own script function">▣ Button</button>
-        <button id="addShapeBtn" title="Add a decorative shape - circle, triangle, diamond, pentagon, hexagon or star - with a solid, gradient or holographic fill and an optional border">◆ Shape</button>
-        <button id="addImageBtn" title="Import a picture from your computer">▧ Image</button>
-        <button id="addVideoBtn" title="Import a video clip - a background loop, promo or cutscene; volume, looping, autoplay and player controls are set in its properties">▶ Video</button>
-      </div>
-      <div class="toolGroup">
-        <button id="addPromptBtn" class="gameOnly" title="Add an interaction prompt - a key + label you show/hide from a script when the player is near something, e.g. &quot;E: Open door&quot;">⌨ Prompt</button>
-        <button id="addDialogueBtn" class="gameOnly" title="Add a dialogue box or notification toast - shown and updated from any script by name">❝ Dialogue</button>
-        <button id="addTrackerBtn" title="Add a progress bar or text readout you can update from any script by name - health, quest progress, a counter...">▰ Tracker</button>
+      <div id="insertWrap">
+        <button id="btnInsertOpen" class="primary" title="Add a piece to this screen">+ Insert</button>
+        <div id="insertPanel">
+          <input id="insertSearch" placeholder="Search pieces...">
+          <div id="insertList"></div>
+          <div id="insertEmpty" style="display:none">No pieces match that search.</div>
+        </div>
       </div>
       <div class="toolGroup">
         <button id="btnUndo" title="Undo (Ctrl+Z)">↶</button>
@@ -2240,16 +2251,67 @@ function setMode(m) {
 }
 document.querySelectorAll('#modeSwitch [data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 function genPlainCode() { const lines = genVoltLines(); return lines.length ? toPlainJs(lines).join('\n') + '\n' : ''; }
-$('#addBoxBtn').onclick = addBox;
-$('#addButtonBtn').onclick = addButton;
-$('#addShapeBtn').onclick = addShape;
-$('#addImageBtn').onclick = pickImageAndAdd;
-$('#addVideoBtn').onclick = pickVideoAndAdd;
-$('#addPromptBtn').onclick = addPrompt;
-$('#addDialogueBtn').onclick = addDialogue;
-$('#addTrackerBtn').onclick = addTracker;
+
+// ---------------------------------------------------------------------
+//  Insert panel - a single searchable popover of every placeable piece
+// ---------------------------------------------------------------------
+// Flat list of toolbar buttons stopped scaling once the piece count grew
+// past a handful - this registry is the one place a new piece type
+// registers itself for the "+ Insert" popover; adding a piece here is the
+// only wiring it needs (its own addX()/pickXAndAdd() function is
+// unchanged from before this panel existed). 'gameOnly' hides it in
+// Website mode, same as the old .gameOnly CSS class did.
+const INSERT_REGISTRY = [
+  { id: 'box', label: 'Box', icon: '▭', category: 'Basic', hint: 'Panel, label or readout', run: () => addBox() },
+  { id: 'button', label: 'Button', icon: '▣', category: 'Basic', hint: 'Runs a script or link', run: () => addButton() },
+  { id: 'shape', label: 'Shape', icon: '◆', category: 'Basic', hint: 'Circle, star, etc.', run: () => addShape() },
+  { id: 'image', label: 'Image', icon: '▧', category: 'Media', hint: 'Import a picture', run: () => pickImageAndAdd() },
+  { id: 'video', label: 'Video', icon: '▶', category: 'Media', hint: 'Import a video clip', run: () => pickVideoAndAdd() },
+  { id: 'prompt', label: 'Prompt', icon: '⌨', category: 'Game', gameOnly: true, hint: 'Key + label, e.g. "E: Open"', run: () => addPrompt() },
+  { id: 'dialogue', label: 'Dialogue', icon: '❝', category: 'Game', gameOnly: true, hint: 'Speech or notification', run: () => addDialogue() },
+  { id: 'tracker', label: 'Tracker', icon: '▰', category: 'Game', hint: 'Progress bar or readout', run: () => addTracker() },
+];
+function insertCategoriesInOrder() {
+  const seen = new Set(); const order = [];
+  for (const it of INSERT_REGISTRY) if (!seen.has(it.category)) { seen.add(it.category); order.push(it.category); }
+  return order;
+}
+function renderInsertList(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const visible = INSERT_REGISTRY.filter((it) => {
+    if (it.gameOnly && doc.target === 'website') return false;
+    if (!q) return true;
+    return it.label.toLowerCase().includes(q) || it.hint.toLowerCase().includes(q) || it.category.toLowerCase().includes(q);
+  });
+  const list = $('#insertList'); list.innerHTML = '';
+  $('#insertEmpty').style.display = visible.length ? 'none' : 'block';
+  for (const cat of insertCategoriesInOrder()) {
+    const items = visible.filter((it) => it.category === cat);
+    if (!items.length) continue;
+    const h = document.createElement('div'); h.className = 'insertCat'; h.textContent = cat; list.appendChild(h);
+    for (const it of items) {
+      const row = document.createElement('div'); row.className = 'insertItem'; row.dataset.id = it.id;
+      row.innerHTML = `<span class="ic">${it.icon}</span><span class="lb">${esc(it.label)}</span><span class="hint">${esc(it.hint)}</span>`;
+      row.addEventListener('click', () => { closeInsertPanel(); it.run(); });
+      list.appendChild(row);
+    }
+  }
+}
+function openInsertPanel() {
+  $('#insertPanel').classList.add('open');
+  $('#insertSearch').value = '';
+  renderInsertList('');
+  setTimeout(() => $('#insertSearch').focus(), 0);
+}
+function closeInsertPanel() { $('#insertPanel').classList.remove('open'); }
+function toggleInsertPanel() { $('#insertPanel').classList.contains('open') ? closeInsertPanel() : openInsertPanel(); }
+$('#btnInsertOpen').addEventListener('click', (e) => { e.stopPropagation(); toggleInsertPanel(); });
+$('#insertSearch').addEventListener('input', (e) => renderInsertList(e.target.value));
+$('#insertSearch').addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', (e) => { if (!$('#insertWrap').contains(e.target)) closeInsertPanel(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInsertPanel(); });
 $('#btnInsert').onclick = () => {
-  const code = genCode(); if (!code) { toast('Add a box, button, shape, image or video first.', true); return; }
+  const code = genCode(); if (!code) { toast('Add a piece to this screen first.', true); return; }
   toHost('insert', { code });
   toast('Inserted at your cursor - make sure it landed at the top level of the .volt file, not inside a function or { }.');
 };
@@ -2257,7 +2319,7 @@ $('#btnCopy').onclick = async () => {
   // Plain JS here, not genCode()'s Volt-flavoured output - this is the copy
   // button people reach for to paste into a plain <script> tag on any HTML
   // page, so it needs to run there with no Volt runtime involved.
-  const code = genPlainCode(); if (!code) { toast('Add a box, button, shape, image or video first.', true); return; }
+  const code = genPlainCode(); if (!code) { toast('Add a piece to this screen first.', true); return; }
   try { await navigator.clipboard.writeText(code); toast('Plain JavaScript copied - paste it into a <script> tag on any HTML page and it works there too.'); }
   catch (e) { toast('Could not copy automatically - use "Insert into game" instead.', true); }
 };
@@ -2284,7 +2346,7 @@ $('#btnSavePreset').onclick = saveSelectionAsPreset;
   $('#btnPlayTr').onclick = playTransitionPreview;
 }
 $('#btnCopyHtml').onclick = async (ev) => {
-  const page = genHtmlPage(); if (!page) { toast('Add a box, button, shape, image or video first.', true); return; }
+  const page = genHtmlPage(); if (!page) { toast('Add a piece to this screen first.', true); return; }
   const copy = async (why) => {
     try { await navigator.clipboard.writeText(page); toast((why ? why + ' ' : '') + 'Full HTML page copied - save it as a .html file in your project folder (so Assets/... files load) and open it in a browser.'); }
     catch (e) { toast('Could not copy automatically.', true); }
