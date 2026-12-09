@@ -283,7 +283,7 @@ const doc = { screens: [], activeScreenId: null, presets: [], target: 'game' };
 let ui = null;
 function setActiveScreen(id) { doc.activeScreenId = id; ui = doc.screens.find((s) => s.id === id) || doc.screens[0]; }
 function newScreen(name, visibleAtStart) {
-  return { id: uid(), name, canvasW: 1280, canvasH: 720, visibleAtStart: !!visibleAtStart, elements: [] };
+  return { id: uid(), name, canvasW: 1280, canvasH: 720, visibleAtStart: !!visibleAtStart, bg: '', bgFit: 'cover', src: '', elements: [] };
 }
 doc.screens = [newScreen('Screen 1', true)];
 setActiveScreen(doc.screens[0].id);
@@ -365,7 +365,7 @@ function persist() {
       const data = (m && m.data && m.data.schema === 'volt-game-project') ? m.data : { schema: 'volt-game-project', version: 1 };
       data.uiMaker = {
         activeScreenId: doc.activeScreenId,
-        screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, transition: s.transition || '', elements: s.elements.map(stripRuntime) })),
+        screens: doc.screens.map((s) => ({ id: s.id, name: s.name, canvasW: s.canvasW, canvasH: s.canvasH, visibleAtStart: !!s.visibleAtStart, transition: s.transition || '', bg: s.bg || '', bgFit: s.bgFit || 'cover', src: s.src || '', elements: s.elements.map(stripRuntime) })),
         presets: doc.presets.map((p) => ({ id: p.id, name: p.name, el: stripRuntime(p.el) })),
         target: doc.target,
         pageTitle: doc.pageTitle || '',
@@ -400,12 +400,13 @@ function hydrate(m) {
     doc.screens = saved.screens.map((s) => ({
       id: s.id, name: s.name || 'Screen', canvasW: s.canvasW || 1280, canvasH: s.canvasH || 720,
       visibleAtStart: s.visibleAtStart !== false, elements: Array.isArray(s.elements) ? s.elements : [],
+      bg: s.bg || '', bgFit: s.bgFit || 'cover', src: s.src || '',
       ...(SCREEN_TRANSITIONS[s.transition] ? { transition: s.transition } : {}),
     }));
     setActiveScreen(doc.screens.some((s) => s.id === saved.activeScreenId) ? saved.activeScreenId : doc.screens[0].id);
   } else if (saved && Array.isArray(saved.elements)) {
     // Pre-screens save format (v1.9.8 and earlier): a single implicit screen.
-    doc.screens = [{ id: uid(), name: 'Screen 1', canvasW: saved.canvasW || 1280, canvasH: saved.canvasH || 720, visibleAtStart: true, elements: saved.elements }];
+    doc.screens = [{ id: uid(), name: 'Screen 1', canvasW: saved.canvasW || 1280, canvasH: saved.canvasH || 720, visibleAtStart: true, bg: '', bgFit: 'cover', src: '', elements: saved.elements }];
     setActiveScreen(doc.screens[0].id);
   }
   doc.target = (saved && saved.target === 'website') ? 'website' : 'game';
@@ -484,6 +485,7 @@ function syncVisibleCheckbox() {
   const t = $('#selTransition'); if (t) t.value = SCREEN_TRANSITIONS[ui.transition] ? ui.transition : '';
   const n = $('#screenBoxName'); if (n) n.textContent = ui.name || '';
   const b = $('#btnPlayTr'); if (b) b.disabled = !SCREEN_TRANSITIONS[ui.transition];
+  if (typeof syncScreenBgFields === 'function') syncScreenBgFields();
 }
 // Plays the active screen's transition on the stage: out, then back in.
 function playTransitionPreview() {
@@ -869,6 +871,20 @@ function renderStage() {
   holder.style.width = Math.round(ui.canvasW * scale) + 'px';
   holder.style.height = Math.round(ui.canvasH * scale) + 'px';
   stage.dataset.scale = scale;
+  // Like image/video pieces, a *saved* background (src set, no localPreview)
+  // can't be re-previewed in the editor from a bare relative asset path -
+  // only the just-picked localPreview (a blob: URL) can actually be shown
+  // here; the property panel's status text covers the "saved" case instead.
+  const bgImg = ui.localPreview;
+  stage.style.backgroundColor = ui.bg || '';
+  if (bgImg) {
+    stage.style.backgroundImage = `url("${bgImg}")`;
+    stage.style.backgroundSize = ui.bgFit === 'contain' ? 'contain' : ui.bgFit === 'repeat' ? 'auto' : 'cover';
+    stage.style.backgroundRepeat = ui.bgFit === 'repeat' ? 'repeat' : 'no-repeat';
+    stage.style.backgroundPosition = 'center';
+  } else {
+    stage.style.backgroundImage = ''; stage.style.backgroundRepeat = ''; stage.style.backgroundPosition = '';
+  }
   loadGoogleFonts(customFontNames(ui.elements), document);
   stage.innerHTML = '';
   for (const el of ui.elements) {
@@ -2528,10 +2544,13 @@ function genVoltLines() {
   }
   for (const f of scriptFiles) lines.push(`import "${String(f).replace(/["\\]/g, '')}"`);
   const seenMedia = new Set();
-  for (const s of doc.screens) for (const el of s.elements) {
-    if ((isMediaKind(el.kind) || (el.kind === 'avatar' && el.src)) && el.src && !seenMedia.has(el.id)) {
-      seenMedia.add(el.id);
-      lines.push(`${el.kind === 'video' ? 'video' : 'image'} ${mediaVar(el)} = "${el.src}"`);
+  for (const s of doc.screens) {
+    if (s.src && !seenMedia.has(s.id)) { seenMedia.add(s.id); lines.push(`image ${mediaVar(s)} = "${s.src}"`); }
+    for (const el of s.elements) {
+      if ((isMediaKind(el.kind) || (el.kind === 'avatar' && el.src)) && el.src && !seenMedia.has(el.id)) {
+        seenMedia.add(el.id);
+        lines.push(`${el.kind === 'video' ? 'video' : 'image'} ${mediaVar(el)} = "${el.src}"`);
+      }
     }
   }
   const skipped = [];
@@ -2598,16 +2617,24 @@ function genVoltLines() {
   for (const s of doc.screens) {
     if (multi) lines.push('', `// --- Screen: ${s.name} ---`);
     const tr = SCREEN_TRANSITIONS[s.transition] ? s.transition : '';
-    const container = multi || !game || !!tr;
-    const target = container ? `(document.getElementById('ui_screen_${s.id}') || document.body)` : root;
+    const container = multi || !game || !!tr || !!(s.bg || s.src);
+    // A screen with a background that stretches to fill the real browser
+    // window/display (Website mode, shown at start) wraps its design-width
+    // content in an inner box so existing percent-based element positions
+    // are unaffected; everything else keeps one element = one container div.
+    const fullBleed = container && !game && s.visibleAtStart;
+    const target = !container ? root : fullBleed ? `(document.querySelector('#ui_screen_${s.id} > .volt-ui-inner') || document.body)` : `(document.getElementById('ui_screen_${s.id}') || document.body)`;
     if (multi) lines.push(`# window.__voltUiNameToId[${jstr(s.name)}] = ${s.id};`);
+    const bgColor = s.bg ? `background-color:${cssVal(s.bg, '')};` : '';
     if (container) {
       const shown = s.visibleAtStart ? 'block' : 'none';
-      const css = game ? `position:absolute;inset:0;display:${shown};pointer-events:${s.visibleAtStart ? 'none' : 'auto'}`
-        : s.visibleAtStart ? `position:relative;width:100%;max-width:${s.canvasW}px;margin:0 auto;aspect-ratio:${s.canvasW} / ${s.canvasH};display:block`
-        : 'position:fixed;inset:0;z-index:1000;display:none';
+      const css = game ? `position:absolute;inset:0;display:${shown};pointer-events:${s.visibleAtStart ? 'none' : 'auto'};${bgColor}`
+        : fullBleed ? `position:relative;width:100%;min-height:100vh;box-sizing:border-box;display:block;${bgColor}`
+        : `position:fixed;inset:0;z-index:1000;display:none;${bgColor}`;
       const trAttr = tr ? ` e.setAttribute('data-tr', '${tr}');` : '';
-      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}';${trAttr} ${root}.appendChild(e); })();`);
+      const bgImgStmt = s.src ? ` e.style.backgroundImage = 'url(' + ${mediaVar(s)}.src + ')'; e.style.backgroundSize = '${s.bgFit === 'contain' ? 'contain' : s.bgFit === 'repeat' ? 'auto' : 'cover'}'; e.style.backgroundRepeat = '${s.bgFit === 'repeat' ? 'repeat' : 'no-repeat'}'; e.style.backgroundPosition = 'center';` : '';
+      const innerStmt = fullBleed ? ` const inner = document.createElement('div'); inner.className = 'volt-ui-inner'; inner.style.cssText = 'position:relative;width:100%;max-width:${s.canvasW}px;margin:0 auto;aspect-ratio:${s.canvasW} / ${s.canvasH}'; e.appendChild(inner);` : '';
+      lines.push(`# (() => { const e = document.createElement('div'); e.id = 'ui_screen_${s.id}'; e.style.cssText = '${css}';${trAttr}${bgImgStmt}${innerStmt} ${root}.appendChild(e); })();`);
     }
     for (const el of s.elements) {
       const style = styleFor(el, s);
@@ -2917,6 +2944,43 @@ $('#btnSavePreset').onclick = saveSelectionAsPreset;
   sf.appendChild(tr);
   $('#selTransition').addEventListener('change', () => { if ($('#selTransition').value) ui.transition = $('#selTransition').value; else delete ui.transition; commit(); persist(); playTransitionPreview(); });
   $('#btnPlayTr').onclick = playTransitionPreview;
+
+  // Screen background: a colour and/or image behind everything on this
+  // screen. In Website mode the exported page stretches this to fill the
+  // whole browser window/display (see genVoltLines()'s screen-container
+  // code) rather than stopping at the design-width box, like a real site's
+  // backdrop would.
+  const bgRow = document.createElement('div'); bgRow.className = 'field'; bgRow.id = 'screenBgRow';
+  bgRow.innerHTML = '<label>Screen background</label>'
+    + '<div class="row"><input type="color" id="screenBgColor" title="Background colour" value="#000000"><input type="text" id="screenBgColorHex" placeholder="#rrggbb or blank" style="flex:1"></div>'
+    + '<div class="row" style="margin-top:4px"><label style="flex:1">Image fit <select id="screenBgFit"><option value="cover">Fill (cover)</option><option value="contain">Fit (contain)</option><option value="repeat">Tile (repeat)</option></select></label></div>'
+    + '<div class="scriptbox" id="screenBgStatus"></div>'
+    + '<div class="row"><button type="button" id="btnScreenBgImage">Choose image…</button><button type="button" id="btnScreenBgClear" style="display:none">Remove image</button></div>';
+  sf.appendChild(bgRow);
+  $('#screenBgColor').addEventListener('input', () => { ui.bg = $('#screenBgColor').value; $('#screenBgColorHex').value = ui.bg; renderStage(); persist(); });
+  $('#screenBgColor').addEventListener('change', () => commit());
+  $('#screenBgColorHex').addEventListener('change', () => { ui.bg = $('#screenBgColorHex').value.trim(); syncScreenBgFields(); renderStage(); commit(); persist(); });
+  $('#screenBgFit').addEventListener('change', () => { ui.bgFit = $('#screenBgFit').value; renderStage(); commit(); persist(); });
+  $('#btnScreenBgImage').addEventListener('click', () => replaceScreenBg());
+  $('#btnScreenBgClear').addEventListener('click', () => { ui.src = ''; ui.localPreview = ''; syncScreenBgFields(); renderStage(); commit(); persist(); });
+}
+function syncScreenBgFields() {
+  const c = $('#screenBgColor'); if (!c) return;
+  const bg = ui.bg || '';
+  c.value = /^#[0-9a-f]{6}$/i.test(bg) ? bg : '#000000';
+  $('#screenBgColorHex').value = bg;
+  $('#screenBgFit').value = ui.bgFit || 'cover';
+  const hasImg = !!(ui.src || ui.localPreview);
+  $('#screenBgStatus').textContent = ui.src ? ('Image saved as ' + ui.src)
+    : ui.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.'
+    : 'No background image - using the colour above';
+  $('#btnScreenBgClear').style.display = hasImg ? '' : 'none';
+}
+function replaceScreenBg() {
+  pickFile(IMAGE_ACCEPT, (file, buf) => {
+    ui.localPreview = URL.createObjectURL(file); ui.src = ''; ui.name = file.name; renderStage(); syncScreenBgFields(); commit();
+    saveAssetFile(ui, buf, file.name);
+  });
 }
 $('#btnCopyHtml').onclick = async (ev) => {
   const page = genHtmlPage(); if (!page) { toast('Add a piece to this screen first.', true); return; }
