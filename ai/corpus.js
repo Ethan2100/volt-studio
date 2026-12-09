@@ -2,7 +2,7 @@
 //
 // A tiny, dependency-free "RAG" layer over Volt's own example programs.
 //
-// Why this exists: a 1.5B model cannot be trusted to invent Volt syntax
+// Why this exists: a model this small cannot be trusted to invent Volt syntax
 // from a description alone (see ai/assistant.js's header comment for the
 // full history of that failure). The fix there was grammar-constrained
 // decoding. This file is the other half: instead of relying purely on a

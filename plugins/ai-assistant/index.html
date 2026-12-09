@@ -50,8 +50,8 @@ pre{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-s
 </header>
 
 <div id="downloadCard" class="card" style="display:none;margin:16px">
-  <div class="muted" style="margin-bottom:8px">Jolt's model (about 1.1GB) hasn't been downloaded yet. This happens once - after that, every conversation runs offline on this computer.</div>
-  <button class="primary" id="btnDownload">Download Jolt (~1.1GB)</button>
+  <div class="muted" style="margin-bottom:8px">Jolt's model (about 2GB) hasn't been downloaded yet. This happens once - after that, every conversation runs offline on this computer.</div>
+  <button class="primary" id="btnDownload">Download Jolt (~2GB)</button>
   <div id="progWrap">
     <div id="progBar"><div id="progFill"></div></div>
     <div id="progLabel">Starting download...</div>
@@ -123,7 +123,7 @@ $('btnDownload').addEventListener('click', async () => {
   } else {
     toast(result.error || 'Download failed.', true);
     $('btnDownload').disabled = false;
-    $('btnDownload').textContent = 'Download Jolt (~1.1GB)';
+    $('btnDownload').textContent = 'Download Jolt (~2GB)';
   }
 });
 

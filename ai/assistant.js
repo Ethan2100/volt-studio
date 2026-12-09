@@ -1,7 +1,11 @@
-// Volt Studio's built-in AI assistant: a small (1.5B parameter), local
+// Volt Studio's built-in AI assistant: a small (3B parameter), local
 // language model that writes simple Volt websites. It never leaves the
 // computer and never calls out to an external AI API - it's a model file
-// downloaded once and run locally with node-llama-cpp.
+// downloaded once and run locally with node-llama-cpp. (Started as the
+// 1.5B variant of the same family; moved up to 3B for noticeably steadier
+// label/text-field quality, at the cost of a bigger one-time download and
+// somewhat slower generation on CPU-only machines - still well within
+// what a modest laptop handles for a chat reply.)
 //
 // Why so small, and why grammar-constrained: a model this size can't
 // reliably write a custom language's syntax from a text description alone
@@ -23,11 +27,11 @@ const https = require('https');
 const os = require('os');
 const corpus = require('./corpus.js');
 
-const MODEL_FILE = 'qwen2.5-1.5b-instruct-q4_k_m.gguf';
-const MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf';
-// Qwen2.5-1.5B-Instruct is Apache-2.0 licensed, which is why it's the one
-// this downloads - it can be redistributed/bundled-via-download freely.
-const MODEL_SIZE_HINT = 1117320736; // bytes, for a progress estimate before headers arrive
+const MODEL_FILE = 'qwen2.5-3b-instruct-q4_k_m.gguf';
+const MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf';
+// Qwen2.5-3B-Instruct is Apache-2.0 licensed, same as the 1.5B model this
+// replaced - it can be redistributed/bundled-via-download freely.
+const MODEL_SIZE_HINT = 2104932768; // bytes, for a progress estimate before headers arrive
 const MIN_VALID_SIZE = 500 * 1024 * 1024; // a completed download is always much bigger than this; catches partial/corrupt files
 
 const VALID_COLORS = [
@@ -232,10 +236,17 @@ function buildUiPieceGrammar() {
 
 function buildUiPieceSystemPrompt(kind) {
   const what = kind === 'button' ? 'a single button' : 'a single text label/box';
-  return `You are helping design ${what} for a game or app's UI. Reply with exactly two lines, nothing else:
+  const example =
+    kind === 'button'
+      ? 'Request: add a button that opens the checkout page\nlabel: "Checkout"\naction: "Open the checkout page"'
+      : 'Request: add a text box with a welcome message\nlabel: "Welcome!"\naction: "Nothing - it\'s just a label."';
+  return `You are helping design ${what} for a game or app's UI. The "Request" line is an instruction from the developer, describing what they want - it is NEVER the label text itself, so never copy it or paraphrase it as the label. Reply with exactly two lines, nothing else, no other words:
 label: "..."
 action: "..."
-"label" is the short text shown on the ${kind === 'button' ? 'button' : 'label'} (a few words, title case, no placeholder text). "action" is one short plain-English sentence describing what should happen when ${kind === 'button' ? 'the button is clicked' : 'this is shown'} - if nothing specific is implied, write "Nothing - it's just a label.".`;
+"label" is the short text actually printed on the ${kind === 'button' ? 'button' : 'label'} - a few words only (like a real UI would show), title case, never a restatement of the request and never a placeholder word. "action" is one short plain-English sentence describing what should happen when ${kind === 'button' ? 'the button is clicked' : 'this is shown'} - if nothing specific is implied, write exactly "Nothing - it's just a label.".
+
+Example:
+${example}`;
 }
 
 function buildUiPieceUserPrompt({ description, kind }) {
@@ -253,6 +264,58 @@ function parseUiPieceOutput(raw) {
   };
 }
 
+// Catches the 3B-model failure seen live: instead of inventing a short
+// label, it echoed the request back almost verbatim as the "label" (e.g.
+// request "add a button that opens the checkout page" -> label "On the
+// website, add a button that opens,"). A real UI label is short; a
+// request restated as a label is not, and it or the placeholder bodies
+// above are the only ways this grammar's bounded output can still be
+// unusable despite being syntactically valid.
+function uiPieceLabelLooksBad(label, description) {
+  const l = String(label || '').trim().toLowerCase();
+  if (!l || PLACEHOLDER_BODIES.has(l)) return true;
+  if (l.length > 28) return true;
+  const d = String(description || '').trim().toLowerCase();
+  return d.length >= 12 && l.includes(d.slice(0, 12));
+}
+
+function titleCaseShort(text) {
+  return String(text || '')
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .slice(0, 40);
+}
+
+// Deterministic, model-free fallback for when the model echoes the whole
+// request back as the "label" twice in a row (seen live: "add a button
+// that opens the checkout page" -> "How can I add a button that opens
+// the 'X" on one try and "On the product page, add a button that," on a
+// retry - the exact same request failing a different way each time, so a
+// third model call wouldn't be a reliable fix). Rather than keep
+// re-rolling the model, pull the label straight out of the request with
+// a few common phrasings - the same short-lease principle as everything
+// else here: when the model can't be trusted, fall back to something
+// bounded and predictable instead of showing broken text.
+function deriveFallbackUiText(description, kind) {
+  const raw = String(description || '').trim();
+  const quoted = raw.match(/"([^"]{1,40})"|'([^']{1,40})'/);
+  if (quoted) {
+    const text = (quoted[1] || quoted[2]).trim();
+    return { label: text.slice(0, 40), action: kind === 'button' ? `Say "${text}"` : '' };
+  }
+  const saysMatch = raw.match(/\bsays?\s+(.+?)[.!]*$/i);
+  if (saysMatch) {
+    const text = saysMatch[1].trim();
+    return { label: titleCaseShort(text), action: kind === 'button' ? `Say "${text}"` : '' };
+  }
+  const destMatch = raw.match(/\b(?:opens?|goes? to|navigates? to|links? to|shows?)\s+(?:the\s+)?([a-z0-9 '&-]+?)(?:\s+page)?[.!?]*$/i);
+  if (destMatch) {
+    const dest = destMatch[1].trim();
+    return { label: titleCaseShort(dest), action: kind === 'button' ? `Open the ${dest} page` : '' };
+  }
+  return { label: kind === 'button' ? 'Button' : 'Label text', action: '' };
+}
+
 // A described action only becomes a real script when it clearly asks for
 // one (vs. a plain label/button with no behavior) - otherwise Jolt leaves
 // the button's script slot empty, exactly like UI Maker's own default for
@@ -263,13 +326,18 @@ function actionImpliesScript(action) {
   return !/^nothing\b|^no action\b|^none\b|^n\/a\b/.test(a);
 }
 
-async function generateUiPiece(runtime, { kind, description, ragExamples }, temperature) {
+// No RAG grounding here, unlike site generation - this task has nothing
+// to do with Volt syntax (there's no code in the output), so pulling in
+// whole example .volt programs just dilutes the model's attention on the
+// one thing that actually matters: reading the worked example in the
+// system prompt and following its label-vs-action distinction.
+async function generateUiPiece(runtime, { kind, description }, temperature) {
   const threads = Math.max(1, Math.min(4, os.cpus().length));
   const context = await runtime.model.createContext({ threads, contextSize: 4096 });
   try {
     const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
     const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildUiPieceGrammar() });
-    const system = buildUiPieceSystemPrompt(kind) + buildGroundingBlock(ragExamples, null);
+    const system = buildUiPieceSystemPrompt(kind);
     const raw = await session.prompt(buildUiPieceUserPrompt({ description, kind }), {
       systemPrompt: system,
       maxTokens: 150,
@@ -447,8 +515,15 @@ async function chat({ userDataPath, history, message, projectSource }) {
   if (wantsUiPiece(message) || wantsUiPiece(withPriorContext(history, message))) {
     const context = withPriorContext(history, message);
     const kind = classifyUiKind(context);
-    const ragExamples = corpus.retrieveExamples(context, RAG_SNIPPETS_PER_TURN);
-    const { label, action } = await generateUiPiece(runtime, { kind, description: context, ragExamples }, 0.6);
+    let { label, action } = await generateUiPiece(runtime, { kind, description: context }, 0.6);
+    if (uiPieceLabelLooksBad(label, context)) {
+      const retry = await generateUiPiece(runtime, { kind, description: context }, 0.8);
+      if (!uiPieceLabelLooksBad(retry.label, context)) {
+        ({ label, action } = retry);
+      } else {
+        ({ label, action } = deriveFallbackUiText(context, kind));
+      }
+    }
     const scripted = kind === 'button' && actionImpliesScript(action);
     const piece = { kind, label, action: scripted ? action : '' };
     const kindNote = kind === 'button' ? `button ("${label}")${scripted ? ', wired to a small script' : ''}` : `text box ("${label}")`;
@@ -501,10 +576,36 @@ async function getRuntime(modelPath) {
 // way, but a page that just repeats one word isn't worth showing someone -
 // so this checks for that specific failure shape and asks for one retry
 // before giving up and returning whatever it got.
+// Bare words the model sometimes echoes back instead of writing real
+// content - it's clearly treating the slot name itself as the answer
+// (seen live with the 3B model: a button labeled "button", a heading
+// text of literally "heading", body text "about line"). Checked as a
+// whole-string match, not a substring, so a real sentence that happens to
+// contain one of these words is never flagged.
+const PLACEHOLDER_BODIES = new Set([
+  'title', 'heading', 'print', 'button', 'text', 'label',
+  'about line', 'welcome message', 'placeholder', 'lorem ipsum', 'your text here',
+]);
+
 function looksDegenerate(voltSource) {
-  const lines = voltSource.match(/^(print|heading) "([^"]*)"$/gm) || [];
-  if (lines.length < 2) return false;
-  const bodies = lines.map((l) => l.replace(/^(print|heading) "/, '').replace(/"$/, '').trim().toLowerCase());
+  // Every free-text slot the grammars can produce: print/heading lines,
+  // a button's label, and a button's own print line.
+  const lines = voltSource.match(/^\s*(print|heading|button) "([^"]*)"/gm) || [];
+  if (!lines.length) return false;
+  const bodies = lines.map((l) => l.replace(/^\s*(print|heading|button) "/, '').replace(/".*$/, '').trim().toLowerCase());
+
+  if (bodies.some((b) => PLACEHOLDER_BODIES.has(b))) return true;
+
+  // Catches a narrower variant of the same slot-name-leak failure (seen
+  // live with the 3B model: a heading reading "title.coloor" and a button
+  // labeled "button.coloor" - the model garbling "background.color"/
+  // "text.color" from the system prompt's own syntax example into a fake
+  // property-access word instead of writing real UI text). Real marketing
+  // copy essentially never contains a bare word.word token with no space
+  // around the dot, so this is a safe thing to flag.
+  if (bodies.some((b) => /\b[a-z]{3,}\.[a-z]{3,}\b/i.test(b))) return true;
+
+  if (bodies.length < 2) return false;
   const unique = new Set(bodies);
   // Catches a full collapse to one repeated line (seen: "classic" x4), a
   // half-repeated collapse (seen: "text-align", "classical", "text-align",
@@ -515,7 +616,22 @@ function looksDegenerate(voltSource) {
   // repeats" threshold let through. No two real, independently-written
   // sentences come out identical, so ANY exact duplicate is reason enough
   // to retry.
-  return unique.size < lines.length;
+  if (unique.size < bodies.length) return true;
+
+  // Catches a near-duplicate collapse where the model restates the same
+  // stock sentence with a slightly different, often truncated, ending
+  // (seen live with the 3B model: "Just a moment, while we work on your
+  // One Page Website for Cuppa Joy" used as the welcome line, the second
+  // heading, AND a body line, each cut off at a different point) - an
+  // exact-match check alone misses this since no two copies are
+  // byte-identical. Two bodies sharing a long common prefix is never
+  // something two independently-written sentences would do by chance.
+  const PREFIX_LEN = 24;
+  const prefixes = bodies.filter((b) => b.length >= PREFIX_LEN).map((b) => b.slice(0, PREFIX_LEN));
+  const uniquePrefixes = new Set(prefixes);
+  if (uniquePrefixes.size < prefixes.length) return true;
+
+  return false;
 }
 
 async function generateOnce({ llama, model, LlamaChatSession, LlamaGrammar }, { name, description }, temperature) {
@@ -633,6 +749,8 @@ module.exports = {
   buildUiPieceSystemPrompt,
   buildUiPieceUserPrompt,
   parseUiPieceOutput,
+  uiPieceLabelLooksBad,
+  deriveFallbackUiText,
   actionImpliesScript,
   chat,
 };

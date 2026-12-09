@@ -1,6 +1,6 @@
 // Tests the AI assistant's pure logic (grammar building, prompt building,
 // the known-value injection fix) without loading the actual model - the
-// model is a ~1.1GB download that doesn't belong in CI. The grammar and
+// model is a ~2GB download that doesn't belong in CI. The grammar and
 // generation behavior were verified for real against the real compiler and
 // a real browser render during development (see RELEASING.md).
 //   Run with: node test/ai-assistant-test.js
@@ -88,6 +88,26 @@ await t('looksDegenerate also catches a half-repeated collapse (seen live: "text
 await t('looksDegenerate also catches just ONE exact duplicate line among otherwise-distinct ones (seen live, chat mode: two "pasty" lines identical, two others distinct - the old half-or-more threshold missed this)', () => {
   const oneDuplicate = '#html\nbackground.color = "orange"\ntext.color = "white"\ntitle "The Roasted Bean"\nprint "Welcome to The Roasted Bean"\nheading "About us"\nprint "We offer a wide variety of coffee drinks and a selection of pastries."\nprint "We offer a wide variety of coffee drinks and a selection of pastries."\n';
   assert.strictEqual(ai.looksDegenerate(oneDuplicate), true);
+});
+
+await t('looksDegenerate catches a bare placeholder slot name used as the real content (seen live with the 3B model: button labeled "button", heading text literally "heading")', () => {
+  const placeholderButton = '#html\nbackground.color = "brown"\ntext.color = "white"\ntitle "Cuppa Joy"\nprint "Cuppa Joy"\nheading "heading"\nprint "Welcome to Cuppa Joy, your local haven for coffee and comfort."\nprint "about line"\nbutton "button" {\n  print "Visit Us"\n}\n';
+  assert.strictEqual(ai.looksDegenerate(placeholderButton), true);
+});
+
+await t('looksDegenerate catches a near-duplicate collapse where the same stock sentence is repeated with a different, often truncated, ending (seen live with the 3B model: a "Just a moment, while we work on..." filler line reused and cut off differently each time)', () => {
+  const nearDuplicate = '#html\nbackground.color = "#F0F8FF"\ntext.color = "#333333"\ntitle "Cuppa Joy"\nprint "One Page Website for Cuppa Joy"\nheading "Just a moment, while we work on your One"\nprint "Just a moment, while we work on your One Page Website for Cuppa Joy. We\'re going to make sure it reflects the warmth"\n';
+  assert.strictEqual(ai.looksDegenerate(nearDuplicate), true);
+});
+
+await t('looksDegenerate catches a garbled property-access token used as real content (seen live with the 3B model: a heading reading "title.coloor", a button labeled "button.coloor" - it mangled the system prompt\'s own "background.color"/"text.color" syntax example into fake content)', () => {
+  const garbled = '#html\nbackground.color = "#F0E68C"\ntext.color = "#000000"\ntitle "Cuppa Joy"\nprint "Cuppa Joy"\nheading "title.coloor"\nprint "Welcome to Cuppa Joy! We offer a cozy and inviting atmosphere."\nprint "We are dedicated to providing high-quality coffee and exceptional customer service."\nbutton "button.coloor" {\n  print "Explore Our Menu"\n}\n';
+  assert.strictEqual(ai.looksDegenerate(garbled), true);
+});
+
+await t('looksDegenerate leaves genuinely distinct, real-looking content alone, including indented lines from the multi-page template', () => {
+  const healthyMultiPage = '#html\ntheme "#E8D9BF", "#2B1B12", "#B23A48"\ntitle "Cuppa Joy"\nmenu "Home", "Menu", "Checkout"\n\npage "Home" {\n  heading "Welcome to Cuppa Joy"\n  print "A cozy neighborhood coffee shop with fresh pastries daily."\n  button "See the menu" {\n    go "Menu"\n  }\n}\n';
+  assert.strictEqual(ai.looksDegenerate(healthyMultiPage), false);
 });
 
 await t('buildUserPrompt and buildSystemPrompt produce non-empty, on-topic text', () => {

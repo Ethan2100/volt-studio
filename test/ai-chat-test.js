@@ -208,4 +208,28 @@ test('actionImpliesScript treats an explicit "nothing" answer as no script, and 
   assert.strictEqual(assistant.actionImpliesScript('Open the checkout page'), true);
 });
 
+test('uiPieceLabelLooksBad catches the request echoed back as the label instead of a real short label (seen live with the 3B model)', () => {
+  const description = 'add a button that opens the checkout page';
+  assert.strictEqual(assistant.uiPieceLabelLooksBad('On the website, add a button that opens,', description), true);
+  assert.strictEqual(assistant.uiPieceLabelLooksBad('Checkout', description), false);
+  assert.strictEqual(assistant.uiPieceLabelLooksBad('button', description), true, 'a bare placeholder word');
+  assert.strictEqual(assistant.uiPieceLabelLooksBad('', description), true, 'an empty label');
+});
+
+test('deriveFallbackUiText pulls a real label straight out of the request when the model fails twice in a row (seen live: the model echoed the whole request back as the label on both tries for this exact phrasing)', () => {
+  const dest = assistant.deriveFallbackUiText('add a button that opens the checkout page', 'button');
+  assert.strictEqual(dest.label, 'Checkout');
+  assert.strictEqual(dest.action, 'Open the checkout page');
+
+  const says = assistant.deriveFallbackUiText('add a button that says thanks for visiting', 'button');
+  assert.strictEqual(says.label, 'Thanks For Visiting');
+  assert.ok(says.action.includes('thanks for visiting'));
+
+  const quoted = assistant.deriveFallbackUiText('add a button labeled "Buy Now"', 'button');
+  assert.strictEqual(quoted.label, 'Buy Now');
+
+  const generic = assistant.deriveFallbackUiText('add a button for the thing', 'button');
+  assert.strictEqual(generic.label, 'Button');
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? 'some failed' : '0 failed'}`);
