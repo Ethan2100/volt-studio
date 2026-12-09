@@ -296,6 +296,60 @@ function addAssistantMessage(result, skipHistory) {
   if (result.type === 'photoSearch' && result.query) {
     runPhotoSearch(el, result.query);
   }
+  if (result.type === 'fileList') {
+    runFileList(el);
+  }
+  if (result.type === 'fileRead' && result.file) {
+    runFileRead(el, result.file);
+  }
+  if (result.type === 'fileWrite' && result.file) {
+    runFileWrite(el, result.file, result.content || '');
+  }
+}
+
+// "give it some desktop access ... read/write files in the project
+// folder" - same immediate-apply shape as the Pixabay search above: these
+// run as soon as the reply arrives, through the sandboxed bridge calls
+// renderer.js exposes (aiListProjectFiles/aiReadProjectFile/
+// aiWriteProjectFile), which only ever reach inside the project folder
+// the user already has open.
+async function runFileList(el) {
+  const wrap = document.createElement('div');
+  wrap.className = 'muted';
+  wrap.textContent = 'Looking...';
+  el.appendChild(wrap);
+  const result = await ask('aiListProjectFiles');
+  if (!result.ok) { wrap.textContent = result.error || "Couldn't read the project folder."; return; }
+  const files = result.files || [];
+  wrap.textContent = files.length ? '' : 'No .volt files in this project yet.';
+  if (files.length) {
+    const pre = document.createElement('pre');
+    pre.textContent = files.join('\n');
+    wrap.appendChild(pre);
+  }
+}
+
+async function runFileRead(el, file) {
+  const wrap = document.createElement('div');
+  wrap.className = 'muted';
+  wrap.textContent = `Reading ${file}...`;
+  el.appendChild(wrap);
+  const result = await ask('aiReadProjectFile', { file });
+  if (!result.ok) { wrap.textContent = result.error || `Couldn't read ${file}.`; return; }
+  wrap.textContent = '';
+  const pre = document.createElement('pre');
+  pre.textContent = result.content || '(empty file)';
+  wrap.appendChild(pre);
+}
+
+async function runFileWrite(el, file, content) {
+  const wrap = document.createElement('div');
+  wrap.className = 'muted';
+  wrap.textContent = `Writing ${file}...`;
+  el.appendChild(wrap);
+  const result = await ask('aiWriteProjectFile', { file, content });
+  if (!result.ok) { wrap.textContent = result.error || `Couldn't write ${file}.`; return; }
+  wrap.textContent = result.created ? `Created ${file}.` : `Updated ${file}.`;
 }
 
 // "give it access to pixabay" - search runs as soon as the reply arrives

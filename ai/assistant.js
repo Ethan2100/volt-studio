@@ -315,6 +315,64 @@ function extractPhotoQuery(message) {
   return stripped ? stripped.slice(0, 100) : null;
 }
 
+// --- Project file access ("give it some desktop access") ---------------
+//
+// Same division of labor as Pixabay above: deciding WHAT the user is
+// asking for - the project's file list, one file's contents, or a new/
+// changed file's name and content - needs no model call, so it's done the
+// same deterministic, pattern-matching way. The actual read/write never
+// happens in this module: main.js/renderer.js do it, through the exact
+// same approvedProjectRoots-gated project:list/readScript/writeScript/
+// createScript channels the editor's own file explorer already uses, so
+// Arc never gains a path or a permission the user hasn't already granted
+// by opening that project folder.
+function wantsFileList(message) {
+  const m = String(message || '').toLowerCase();
+  return /\b(what|which)\s+files\b/.test(m)
+    || /\blist\s+(my\s+|the\s+|all\s+)?(project\s+)?files\b/.test(m)
+    || /\bwhat'?s\s+in\s+(this|my)\s+project\b/.test(m)
+    || /\bshow\s+me\s+(the\s+|my\s+)?(project\s+)?files\b/.test(m);
+}
+
+// A plain `name.volt` token - deliberately narrow (only the project's own
+// script files, matching what project:list/listVoltFiles actually lists)
+// so an ordinary sentence ("I'm not sure what's going on.") can never be
+// misread as a filename, and so Arc never offers to touch the project's
+// other files (game data, assets) through this chat path.
+const FILE_TOKEN_RE = /\b([\w-]+\.volt)\b/i;
+
+function wantsFileRead(message) {
+  const m = String(message || '');
+  const verb = /\b(read|open|show me|what'?s in|cat|look at)\b/i.test(m);
+  return verb && FILE_TOKEN_RE.test(m);
+}
+
+function extractFileName(message) {
+  const m = String(message || '').match(FILE_TOKEN_RE);
+  return m ? m[1] : null;
+}
+
+function wantsFileWrite(message) {
+  const m = String(message || '');
+  const verb = /\b(create|add|make|write)\s+a?\s*file\b/i.test(m);
+  return verb && FILE_TOKEN_RE.test(m);
+}
+
+// Pulls the content out of a request like 'create a file called foo.volt
+// with "fn greet() { print "hi" }"' or 'add a file bar.txt containing:
+// hello' - whatever text follows the usual hand-off word, quoted or not.
+// Returns null (never a guess) when the user hasn't actually supplied
+// content, so chat() can ask for it instead of writing an empty file.
+function extractFileContent(message) {
+  const m = String(message || '');
+  const after = m.match(/\b(?:with|containing|that says|that contains)\s*:?\s*(.+)$/is);
+  if (!after) return null;
+  let content = after[1].trim();
+  const quoted = content.match(/^["'`]([\s\S]+)["'`]$/);
+  if (quoted) content = quoted[1];
+  return content.trim() || null;
+}
+
 // --- UI Maker multi-screen order flows ----------------------------------
 //
 // "make a full coffeeshop website... to be done in ui maker" - distinct
@@ -717,7 +775,7 @@ function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, 
   // answers are free text with no grammar to catch this (that safety net
   // only exists on the code-insert path) - this is the only lever left,
   // and it measurably helped in testing.
-  const system = "You are Arc, Volt Studio's small offline AI assistant. You mainly discuss Volt (this app's own programming language) and the user's open project, but can also answer a general question using the web search results below when given some, and can find a free stock photo from Pixabay when the user describes what it should show (e.g. \"find a photo of a latte\") - this needs a Pixabay API key set up in Settings first, so say that plainly if asked and no key has been set. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
+  const system = "You are Arc, Volt Studio's small offline AI assistant. You mainly discuss Volt (this app's own programming language) and the user's open project, but can also answer a general question using the web search results below when given some, and can find a free stock photo from Pixabay when the user describes what it should show (e.g. \"find a photo of a latte\") - this needs a Pixabay API key set up in Settings first, so say that plainly if asked and no key has been set. You can also build a piece (a button or text box) straight into the UI Maker editor when asked (e.g. \"add a button that says Order Now\"), or a whole 3-screen order flow (order type, choose an item, checkout) when asked to do that \"in UI Maker\". You can list the files in the open project, read one back (e.g. \"what's in helpers.volt\"), or create/update one when given its name and content (e.g. \"create a file called helpers.volt with ...\") - say so plainly if asked, and this only works inside the project folder the user has open. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
   const grounding = buildGroundingBlock(ragExamples, projectExcerpt, referenceSections, webResults);
   const user = `${grounding ? grounding.trim() + '\n\n' : ''}${transcript ? 'Conversation so far:\n' + transcript + '\n\n' : ''}Question: ${message}`;
   return { system, user };
@@ -832,6 +890,31 @@ async function chat({ userDataPath, history, message, projectSource, assetFiles,
       return { type: 'ask', text: 'What should the photo show? (e.g. "a latte in a ceramic mug")' };
     }
     return { type: 'photoSearch', text: `Searching Pixabay for "${query}"...`, query };
+  }
+
+  // "give it some desktop access ... read/write files in the project
+  // folder" - no model call needed to tell these apart from everything
+  // else either; the actual file read/write happens in main.js/
+  // renderer.js, which already own the approvedProjectRoots sandbox this
+  // module doesn't have. Checked before the UI-piece/flow and code checks
+  // below so "create a file called order.volt with ..." is read as a
+  // file-write request rather than a code-insert-into-the-current-file one.
+  if (wantsFileList(message)) {
+    return { type: 'fileList', text: 'Here are the files in this project:' };
+  }
+  if (wantsFileWrite(message) || wantsFileWrite(withPriorContext(history, message))) {
+    const context = withPriorContext(history, message);
+    const file = extractFileName(message) || extractFileName(context);
+    const content = extractFileContent(message) || extractFileContent(context);
+    if (!file) return { type: 'ask', text: 'What should the file be called? (e.g. "helpers.volt")' };
+    if (!content) return { type: 'ask', text: `What should be in ${file}?` };
+    return { type: 'fileWrite', text: `Writing ${file}...`, file, content };
+  }
+  if (wantsFileRead(message) || wantsFileRead(withPriorContext(history, message))) {
+    const context = withPriorContext(history, message);
+    const file = extractFileName(message) || extractFileName(context);
+    if (!file) return { type: 'ask', text: 'Which file should I read?' };
+    return { type: 'fileRead', text: `Reading ${file}...`, file };
   }
 
   // "to be done in ui maker" - checked before wantsUiPiece/classifyIntent
@@ -1111,6 +1194,11 @@ module.exports = {
   sanitizeAssetFiles,
   wantsPhotoSearch,
   extractPhotoQuery,
+  wantsFileList,
+  wantsFileRead,
+  wantsFileWrite,
+  extractFileName,
+  extractFileContent,
   wantsUiFlow,
   extractFlowItemNoun,
   buildUiFlowGrammar,

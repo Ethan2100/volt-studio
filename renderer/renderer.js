@@ -1458,6 +1458,38 @@ window.addEventListener('message', (ev) => {
         .then((result) => reply({ type: 'aiPixabaySaved', req: m.req, ...result }))
         .catch((err) => reply({ type: 'aiPixabaySaved', req: m.req, ok: false, error: err.message }));
       break;
+    // "give it some desktop access ... read/write files in the project
+    // folder" - Arc gets no filesystem access of its own, just these three
+    // bridge calls, which reuse the exact same project:list/readScript/
+    // createScript channels (and the approvedProjectRoots sandbox behind
+    // them) the editor's own file explorer already uses.
+    case 'aiListProjectFiles':
+      if (!state.projectRoot) { reply({ type: 'aiProjectFiles', req: m.req, ok: false, error: 'Open a project folder before asking about its files.' }); break; }
+      api.projectFiles(state.projectRoot)
+        .then((files) => reply({ type: 'aiProjectFiles', req: m.req, ok: true, files }))
+        .catch((err) => reply({ type: 'aiProjectFiles', req: m.req, ok: false, error: err.message }));
+      break;
+    case 'aiReadProjectFile':
+      if (!state.projectRoot) { reply({ type: 'aiProjectFileRead', req: m.req, ok: false, error: 'Open a project folder before reading a file.' }); break; }
+      api.readProjectScript(state.projectRoot, String(m.file || ''))
+        .then((content) => reply({ type: 'aiProjectFileRead', req: m.req, ok: true, file: m.file, content }))
+        .catch((err) => reply({ type: 'aiProjectFileRead', req: m.req, ok: false, error: err.message }));
+      break;
+    case 'aiWriteProjectFile':
+      if (!state.projectRoot) { reply({ type: 'aiProjectFileWritten', req: m.req, ok: false, error: 'Open a project folder before creating or changing a file.' }); break; }
+      (async () => {
+        try {
+          const existing = (state.projectFiles || []).includes(m.file);
+          const result = existing
+            ? await api.writeProjectScript(state.projectRoot, String(m.file || ''), String(m.content || ''))
+            : await api.createProjectScript(state.projectRoot, String(m.file || ''), String(m.content || ''));
+          await refreshProjectTree();
+          reply({ type: 'aiProjectFileWritten', req: m.req, ok: true, file: m.file, created: !existing, ...result });
+        } catch (err) {
+          reply({ type: 'aiProjectFileWritten', req: m.req, ok: false, error: err.message });
+        }
+      })();
+      break;
     case 'aiGetSettings':
       reply({
         type: 'aiSettings',
