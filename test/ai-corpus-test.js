@@ -1,5 +1,5 @@
 // Tests for ai/corpus.js - the keyword-overlap retrieval over Volt's own
-// bundled example programs, used to ground Jolt's chat replies in real
+// bundled example programs, used to ground Arc's chat replies in real
 // syntax instead of just a hand-written system prompt.
 'use strict';
 

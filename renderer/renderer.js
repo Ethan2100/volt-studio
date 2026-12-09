@@ -1196,7 +1196,7 @@ async function openWorldStudioScript(entry, message, reply) {
 
 // Recomputes a fresh id the same way UI Maker's own hydrate() does (see
 // plugins/ui-maker/index.html) - scan every screen, element and preset id
-// already in the doc and return one past the max, so a piece Jolt adds
+// already in the doc and return one past the max, so a piece Arc adds
 // never collides with anything UI Maker itself assigns later.
 function nextUiMakerId(uiMaker) {
   let maxId = 0;
@@ -1240,7 +1240,7 @@ async function applyAiUiPiece(entry, m, reply) {
     let el;
     if (piece.kind === 'button') {
       // Matches UI Maker's own newButton() defaults exactly (see addButton()
-      // in plugins/ui-maker/index.html) - a Jolt-made button looks and
+      // in plugins/ui-maker/index.html) - a Arc-made button looks and
       // behaves no differently from one placed by hand.
       el = { id: nextUiMakerId(data.uiMaker), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text: label, action: 'script', linkUrl: '', linkNewTab: false, file: '', fn: '', targetScreen: null, scriptPending: false };
     } else {
@@ -1477,11 +1477,11 @@ window.addEventListener('message', (ev) => {
       break;
     }
     case 'openScript': openWorldStudioScript(entry, m, reply); break;
-    // Jolt ("allow it to also edit ui maker... safe access to the whole of
+    // Arc ("allow it to also edit ui maker... safe access to the whole of
     // volt"): add a single UI Maker piece (box/button) to the project's
     // shared game-data file, reusing the exact same getGameData/
     // saveGameData path and gameDataUpdated broadcast any other panel
-    // uses - Jolt gets no filesystem access of its own, just this one
+    // uses - Arc gets no filesystem access of its own, just this one
     // bounded, already-validated bridge call. Only called after the user
     // explicitly confirms in the chat panel.
     case 'aiApplyUiPiece': applyAiUiPiece(entry, m, reply); break;

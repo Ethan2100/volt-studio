@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Jolt</title>
+<title>Arc</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0e15;--panel:#141a26;--panel2:#1b2330;--panel3:#212b3c;--line:#2a3344;--line2:#3c4a63;--text:#e7ecf6;--muted:#8695ab;--accent:#ffd23f;--accent2:#7db8ff;--danger:#ff6b7d;--radius:8px;--radius-sm:5px}
 *{box-sizing:border-box}
@@ -57,7 +57,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
 <body>
 <header>
   <div>
-    <h1>Jolt</h1>
+    <h1>Arc</h1>
     <p>Volt Studio's offline AI assistant - ask about Volt, or ask it to build something. Grounded in Volt's own example programs and your open file. Can also search the web and Pixabay when you turn that on. Runs on this computer; a search or photo lookup is the only time it reaches the internet.</p>
   </div>
   <button id="btnSettings" title="Search &amp; Pixabay settings">Settings</button>
@@ -66,7 +66,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
 <div id="settingsCard" class="card">
   <div class="row">
     <input type="checkbox" id="webSearchToggle">
-    <label for="webSearchToggle" style="margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)">Let Jolt search the web to answer general questions</label>
+    <label for="webSearchToggle" style="margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)">Let Arc search the web to answer general questions</label>
   </div>
   <div class="row" style="flex-direction:column;align-items:stretch">
     <label for="pixabayKeyInput">Pixabay API key (for stock photos)</label>
@@ -79,8 +79,8 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
 </div>
 
 <div id="downloadCard" class="card" style="display:none;margin:16px">
-  <div class="muted" style="margin-bottom:8px">Jolt's model (about 2GB) hasn't been downloaded yet. This happens once - after that, every conversation runs offline on this computer.</div>
-  <button class="primary" id="btnDownload">Download Jolt (~2GB)</button>
+  <div class="muted" style="margin-bottom:8px">Arc's model (about 2GB) hasn't been downloaded yet. This happens once - after that, every conversation runs offline on this computer.</div>
+  <button class="primary" id="btnDownload">Download Arc (~2GB)</button>
   <div id="progWrap">
     <div id="progBar"><div id="progFill"></div></div>
     <div id="progLabel">Starting download...</div>
@@ -90,7 +90,7 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
 <div id="chatCard" style="display:none;flex:1;overflow:hidden;flex-direction:column">
   <div id="chatLog"></div>
   <div id="inputBar">
-    <textarea id="chatInput" rows="2" placeholder="Ask about Volt, or tell Jolt what to build..."></textarea>
+    <textarea id="chatInput" rows="2" placeholder="Ask about Volt, or tell Arc what to build..."></textarea>
     <button class="primary" id="btnSend">Send</button>
   </div>
 </div>
@@ -133,7 +133,7 @@ async function checkStatus() {
     $('chatCard').style.display = 'flex';
     if (!greeted) {
       greeted = true;
-      addAssistantMessage({ type: 'chat', text: "Hey, I'm Jolt. Ask me about Volt, or tell me what to build (e.g. \"make a site for Cuppa Joy, a cozy coffee shop\")." }, true);
+      addAssistantMessage({ type: 'chat', text: "Hey, I'm Arc. Ask me about Volt, or tell me what to build (e.g. \"make a site for Cuppa Joy, a cozy coffee shop\")." }, true);
     }
   } else {
     $('downloadCard').style.display = 'block';
@@ -164,12 +164,12 @@ $('btnDownload').addEventListener('click', async () => {
   $('progWrap').style.display = 'block';
   const result = await ask('aiDownload');
   if (result.ok) {
-    toast('Jolt downloaded.');
+    toast('Arc downloaded.');
     checkStatus();
   } else {
     toast(result.error || 'Download failed.', true);
     $('btnDownload').disabled = false;
-    $('btnDownload').textContent = 'Download Jolt (~2GB)';
+    $('btnDownload').textContent = 'Download Arc (~2GB)';
   }
 });
 
@@ -205,7 +205,7 @@ function addUserMessage(text) {
 // behind a click every time). 'chat' and 'ask' replies are just text and
 // don't touch the editor at all.
 // skipHistory is for the canned opening greeting only - it's UI chrome,
-// not something Jolt actually said, and feeding it back as "history"
+// not something Arc actually said, and feeding it back as "history"
 // confused the model in testing (it once described its own greeting as
 // a line from the user's file).
 function addAssistantMessage(result, skipHistory) {
@@ -239,7 +239,7 @@ function addAssistantMessage(result, skipHistory) {
 // "give it access to pixabay" - search runs as soon as the reply arrives
 // (no extra click, same "auto-apply" spirit as code/UI pieces); saving a
 // particular photo into the project still needs the user to pick it, since
-// that's the one step Jolt can't guess for them.
+// that's the one step Arc can't guess for them.
 async function runPhotoSearch(el, query) {
   const wrap = document.createElement('div');
   wrap.className = 'muted';
@@ -283,7 +283,7 @@ async function savePhoto(cell, photo) {
     note.className = 'by';
     note.textContent = `Saved as ${result.file}`;
     cell.appendChild(note);
-    toast(`Saved to ${result.file} - tell Jolt to use it, e.g. "add a picture of it using ${result.file}".`);
+    toast(`Saved to ${result.file} - tell Arc to use it, e.g. "add a picture of it using ${result.file}".`);
   } else {
     cell.style.opacity = '1';
     toast(result.error || "Couldn't save that photo.", true);
@@ -297,7 +297,7 @@ function applyCode(el, code) {
 }
 
 // Same immediate-apply shape as applyCode, but for a UI Maker piece: "safe
-// access" here means Jolt only ever reaches the project's game-data file
+// access" here means Arc only ever reaches the project's game-data file
 // through this one bounded bridge call (applyAiUiPiece in renderer.js),
 // never raw filesystem access - not that the user has to click to allow it
 // each time.
@@ -342,7 +342,7 @@ async function send() {
   thinking.remove();
   $('btnSend').disabled = false;
   if (!result.ok) {
-    toast(result.error || 'Jolt had trouble with that.', true);
+    toast(result.error || 'Arc had trouble with that.', true);
     history.pop(); // the user message we optimistically pushed
     return;
   }

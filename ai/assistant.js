@@ -121,7 +121,7 @@ function injectKnownValues(voltSource, { name }) {
 
 // --- Chat mode -------------------------------------------------------
 //
-// Jolt is conversational (see plugins/ai-assistant/index.html), but code
+// Arc is conversational (see plugins/ai-assistant/index.html), but code
 // it hands back is still generated on the same "short lease" as the
 // original one-shot form: grammar-constrained decoding, never free text.
 // What chat mode adds on top:
@@ -131,7 +131,7 @@ function injectKnownValues(voltSource, { name }) {
 //    what the user just asked. That's the "ridiculous amount of
 //    programs" teaching it real syntax by example, not just rules.
 //  - User-data grounding: the panel sends the currently-open document's
-//    source as context, so Jolt can talk about (and build on top of)
+//    source as context, so Arc can talk about (and build on top of)
 //    the user's actual project, not just generic one-page sites.
 //  - A slightly wider, but still fully enumerable, grammar (see
 //    buildGrammarV2 below) - one new optional slot (a button), not an
@@ -261,14 +261,14 @@ function buildMultiPageUserPrompt({ name, description }) {
 // --- UI Maker pieces ---------------------------------------------------
 //
 // "give it safe access to the whole of volt so that it can also do small
-// stuff like creating the ui and coding it" - this lets Jolt add a single
+// stuff like creating the ui and coding it" - this lets Arc add a single
 // UI Maker element (a box/label or a button) to the project's shared
 // game-data file, on the same short-lease principle as everything else:
 // the model only ever supplies a couple of bounded free-text fields
 // (reusing the same shorttext/medtext character-class rules as the site
 // grammars), and every structural/positional field (x, y, size, color,
 // padding, radius...) is filled in by code, copied exactly from UI
-// Maker's own "Add Button"/"Add Box" defaults - so a Jolt-made piece is
+// Maker's own "Add Button"/"Add Box" defaults - so a Arc-made piece is
 // indistinguishable from one a person placed by hand, never a model
 // invention. The actual read/append/write of the project's game-data file
 // happens in renderer.js (it owns the project root), gated behind an
@@ -574,7 +574,7 @@ function deriveFallbackUiText(description, kind) {
 }
 
 // A described action only becomes a real script when it clearly asks for
-// one (vs. a plain label/button with no behavior) - otherwise Jolt leaves
+// one (vs. a plain label/button with no behavior) - otherwise Arc leaves
 // the button's script slot empty, exactly like UI Maker's own default for
 // a freshly-added button before a person wires it up.
 function actionImpliesScript(action) {
@@ -607,7 +607,7 @@ async function generateUiPiece(runtime, { kind, description }, temperature) {
   }
 }
 
-// Decides whether a chat message is asking Jolt to produce/insert code
+// Decides whether a chat message is asking Arc to produce/insert code
 // (which must go through the grammar) or is a plain question/remark
 // (which gets an ungrammared, bounded text reply - never inserted
 // anywhere, so it doesn't need to be syntactically valid Volt).
@@ -666,7 +666,7 @@ function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections, web
   let block = '';
   // "read everything in volt" - real excerpts from docs/REFERENCE.md,
   // retrieved the same keyword-overlap way as the example programs below
-  // (ai/corpus.js's retrieveReferenceSections). This is what lets Jolt
+  // (ai/corpus.js's retrieveReferenceSections). This is what lets Arc
   // answer correctly about a command it has no bundled example of at all.
   if (referenceSections && referenceSections.length) {
     block += '\n\nFrom the real Volt language reference (the authority on syntax - trust this over your own guess):\n';
@@ -707,7 +707,7 @@ function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections, web
 // meant to answer.
 function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections, webResults }) {
   const recent = (history || []).slice(-HISTORY_TURNS_KEPT * 2);
-  const transcript = recent.map((t) => `${t.role === 'user' ? 'User' : 'Jolt'}: ${t.text}`).join('\n');
+  const transcript = recent.map((t) => `${t.role === 'user' ? 'User' : 'Arc'}: ${t.text}`).join('\n');
   // The explicit "copy it exactly" line was added after a real failure:
   // asked about put3d with the correct reference section grounded in
   // (which spells out "scale is a percent (100 = the size it was made)"),
@@ -717,7 +717,7 @@ function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, 
   // answers are free text with no grammar to catch this (that safety net
   // only exists on the code-insert path) - this is the only lever left,
   // and it measurably helped in testing.
-  const system = "You are Jolt, Volt Studio's small offline AI assistant. You mainly discuss Volt (this app's own programming language) and the user's open project, but can also answer a general question using the web search results below when given some. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
+  const system = "You are Arc, Volt Studio's small offline AI assistant. You mainly discuss Volt (this app's own programming language) and the user's open project, but can also answer a general question using the web search results below when given some. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
   const grounding = buildGroundingBlock(ragExamples, projectExcerpt, referenceSections, webResults);
   const user = `${grounding ? grounding.trim() + '\n\n' : ''}${transcript ? 'Conversation so far:\n' + transcript + '\n\n' : ''}Question: ${message}`;
   return { system, user };
@@ -777,11 +777,11 @@ async function generateMultiPageChatCode(runtime, { name, description, ragExampl
 }
 
 // The single entry point the chat UI calls. Returns one of:
-//   { type: 'ask',  text }          - Jolt needs a name before it can build
+//   { type: 'ask',  text }          - Arc needs a name before it can build
 //   { type: 'chat', text }          - a plain conversational reply
 //   { type: 'code', text, code }    - a reply plus Volt source to insert
 //   { type: 'ui',   text, piece }   - a UI Maker piece (box/button) to add
-// When Jolt asks "what should I call it?" and the user replies with just
+// When Arc asks "what should I call it?" and the user replies with just
 // a name ("call it The Roasted Bean"), that reply alone has lost the
 // original request's content (the "three pages... coffee... checkout"
 // part). Folding in the most recent prior USER message recovers it for

@@ -460,7 +460,7 @@ ipcMain.handle('ai:generate', async (e, { name, description }) => {
     return { ok: false, error: err.message };
   }
 });
-// "allow it to use my assets" - lets Jolt reference a real picture file
+// "allow it to use my assets" - lets Arc reference a real picture file
 // already sitting in the project instead of only ever describing a shop
 // with no pictures. Scoped hard, the same way applyAiUiPiece is: only a
 // folder that was already approved through the real file-open flow (never

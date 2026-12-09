@@ -121,7 +121,7 @@ function corpusSize() {
   return getCorpus().length;
 }
 
-// "didnt we say it should read everything in volt" - up to now Jolt's only
+// "didnt we say it should read everything in volt" - up to now Arc's only
 // knowledge of Volt syntax came from real example .volt programs (above)
 // and whatever a hand-written system prompt happened to say. docs/
 // REFERENCE.md is the actual full language reference, but at ~85KB it's
