@@ -186,6 +186,8 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
 .scriptbox code{color:var(--accent2)}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#1b2330;border:1px solid var(--accent2);padding:8px 16px;border-radius:var(--radius);box-shadow:var(--shadow-md);display:none;z-index:9;max-width:90%}
 #toast.err{background:#3a1d24;border-color:var(--danger)}
+@keyframes voltUiSpinnerSpin{to{transform:rotate(360deg)}}
+.volt-ui-spinner{border-radius:50%;border-style:solid;border-top-color:transparent!important;animation:voltUiSpinnerSpin linear infinite}
 </style></head><body>
 <div id="app">
   <header>
@@ -565,6 +567,113 @@ function addIcon() {
   const el = { id: uid(), kind: 'icon', icon: 'star', x: 20 + off, y: 20 + off, w: 8, h: 8, unit: 'pct', bg: '', color: '#1b1600', padding: 2, radius: 0, borderWidth: 0, borderColor: '#000000' };
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
 }
+// ---------------------------------------------------------------------
+//  Form-control pieces (MIT App Inventor / Figma component library style):
+//  Checkbox, Toggle, Radio button group, Slider, Dropdown, Text input,
+//  Date picker - each wraps a real native HTML control, rendered inline
+//  via styleFor()'s normal box style plus its own small bit of markup, so
+//  it gets background/border/radius/padding/opacity/rotation/shadow for
+//  free exactly like any other piece. The editor canvas disables pointer
+//  events on the control itself (so clicking it selects/drags the piece
+//  like everything else, instead of toggling it); the generated code
+//  leaves it fully interactive.
+// ---------------------------------------------------------------------
+function addCheckbox() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'checkbox', label: 'Checkbox', checked: false, x: 20 + off, y: 20 + off, w: 20, h: 6, unit: 'pct', bg: '', color: '#1b1600', padding: 2, fontSize: 15, borderWidth: 0, borderColor: '#000000' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addToggle() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'toggle', label: 'Toggle', checked: false, x: 20 + off, y: 20 + off, w: 20, h: 6, unit: 'pct', bg: '', color: '#1b1600', padding: 2, fontSize: 15, borderWidth: 0, borderColor: '#000000' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addRadioGroup() {
+  const off = cascade();
+  const n = ui.elements.filter((e) => e.kind === 'radiogroup').length + 1;
+  const el = { id: uid(), kind: 'radiogroup', name: 'radiogroup_' + n, options: ['Option 1', 'Option 2', 'Option 3'], selectedIndex: 0, x: 20 + off, y: 20 + off, w: 24, h: 18, unit: 'pct', bg: '', color: '#1b1600', padding: 4, fontSize: 15, borderWidth: 0, borderColor: '#000000' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addSlider() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'slider', min: 0, max: 100, step: 1, value: 50, x: 20 + off, y: 20 + off, w: 24, h: 6, unit: 'pct', bg: '', color: '#ffd23f', padding: 2, borderWidth: 0, borderColor: '#000000' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addDropdown() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'dropdown', options: ['Option 1', 'Option 2', 'Option 3'], selectedIndex: 0, x: 20 + off, y: 20 + off, w: 22, h: 8, unit: 'pct', bg: '#ffffff', color: '#1b1600', padding: 6, fontSize: 15, radius: 6, borderWidth: 1, borderColor: '#9a9a9a' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addTextInput() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'textinput', placeholder: 'Type here…', text: '', multiline: false, x: 20 + off, y: 20 + off, w: 28, h: 8, unit: 'pct', bg: '#ffffff', color: '#1b1600', padding: 8, fontSize: 15, radius: 6, borderWidth: 1, borderColor: '#9a9a9a' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addDatePicker() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'datepicker', text: '', x: 20 + off, y: 20 + off, w: 22, h: 8, unit: 'pct', bg: '#ffffff', color: '#1b1600', padding: 6, fontSize: 15, radius: 6, borderWidth: 1, borderColor: '#9a9a9a' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addDivider() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'divider', orientation: 'h', thickness: 2, bg: '#9a9a9a', x: 20 + off, y: 20 + off, w: 40, h: 2, unit: 'pct' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addSpacer() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'spacer', x: 20 + off, y: 20 + off, w: 16, h: 8, unit: 'pct' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addBadge() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'badge', text: 'New', bg: '#ffd23f', color: '#1b1600', padding: 6, fontSize: 13, x: 20 + off, y: 20 + off, w: 10, h: 5, unit: 'pct' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addAvatar() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'avatar', initials: 'AB', bg: '#8bc5ff', color: '#13202b', fontSize: 16, src: '', localPreview: '', x: 20 + off, y: 20 + off, w: 10, h: 10, unit: 'pct' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+function addSpinner() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'spinner', color: '#8bc5ff', speed: 1, x: 20 + off, y: 20 + off, w: 8, h: 8, unit: 'pct' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
+// Shared markup builders for the form-control pieces, used by both the
+// editor's live preview (renderStage) and codegen (genVoltLines) so the
+// two can never drift apart.
+function checkboxMarkup(el, interactive) {
+  const pe = interactive ? '' : 'pointer-events:none;';
+  return `<label style="${pe}display:flex;align-items:center;gap:8px;width:100%;cursor:${interactive ? 'pointer' : 'default'}"><input type="checkbox"${el.checked ? ' checked' : ''} style="width:18px;height:18px;accent-color:${cssVal(el.color, '#1b1600')};flex:none"><span>${esc(el.label || '')}</span></label>`;
+}
+function toggleMarkup(el, interactive) {
+  const pe = interactive ? '' : 'pointer-events:none;';
+  return `<label style="${pe}display:flex;align-items:center;gap:8px;width:100%;cursor:${interactive ? 'pointer' : 'default'}"><input type="checkbox"${el.checked ? ' checked' : ''} style="width:34px;height:18px;accent-color:${cssVal(el.color, '#1b1600')};flex:none"><span>${esc(el.label || '')}</span></label>`;
+}
+function radioGroupMarkup(el, interactive) {
+  const opts = Array.isArray(el.options) && el.options.length ? el.options : ['Option 1'];
+  const pe = interactive ? '' : 'pointer-events:none;';
+  const name = el.name || ('radiogroup_' + el.id);
+  return `<div style="${pe}display:flex;flex-direction:column;gap:4px;width:100%">${opts.map((o, i) => `<label style="display:flex;align-items:center;gap:8px;cursor:${interactive ? 'pointer' : 'default'}"><input type="radio" name="${esc(name)}"${Number(el.selectedIndex || 0) === i ? ' checked' : ''} style="width:16px;height:16px;accent-color:${cssVal(el.color, '#1b1600')};flex:none"><span>${esc(o)}</span></label>`).join('')}</div>`;
+}
+function sliderMarkup(el, interactive) {
+  const pe = interactive ? '' : 'pointer-events:none;';
+  return `<input type="range" min="${Number(el.min) || 0}" max="${Number(el.max) || 100}" step="${Number(el.step) || 1}" value="${el.value == null ? 50 : el.value}" style="${pe}width:100%;accent-color:${cssVal(el.color, '#ffd23f')}">`;
+}
+function dropdownMarkup(el, interactive) {
+  const opts = Array.isArray(el.options) && el.options.length ? el.options : ['Option 1'];
+  const pe = interactive ? '' : 'pointer-events:none;';
+  return `<select style="${pe}width:100%;height:100%;background:transparent;color:inherit;font:inherit;border:0;outline:none">${opts.map((o, i) => `<option${Number(el.selectedIndex || 0) === i ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+}
+function textInputMarkup(el, interactive) {
+  const pe = interactive ? '' : 'pointer-events:none;';
+  const common = `style="${pe}width:100%;height:100%;background:transparent;color:inherit;font:inherit;border:0;outline:none;resize:none" placeholder="${esc(el.placeholder || '')}"`;
+  return el.multiline ? `<textarea ${common}>${esc(el.text || '')}</textarea>` : `<input type="text" value="${esc(el.text || '')}" ${common}>`;
+}
+function dateInputMarkup(el, interactive) {
+  const pe = interactive ? '' : 'pointer-events:none;';
+  return `<input type="date" value="${esc(el.text || '')}" style="${pe}width:100%;height:100%;background:transparent;color:inherit;font:inherit;border:0;outline:none">`;
+}
 // Arrangement: a visible container (App Inventor style) that lays its
 // members out in a row or column with an even gap, inside its own
 // rectangle - unlike a live stack, it's a real piece you can see, move,
@@ -827,6 +936,46 @@ function renderStage() {
       const bw = Math.max(0, Number(el.borderWidth) || 0);
       if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
       d.innerHTML = iconSvgMarkup(el.icon);
+    } else if (FORM_CONTROL_MARKUP[el.kind]) {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'flex-start'; d.style.boxSizing = 'border-box';
+      if (!holoClass) d.style.background = bgValueFor(el);
+      d.style.color = el.color || '#000';
+      d.style.padding = (el.padding || 0) + 'px';
+      d.style.fontSize = (el.fontSize || 16) + 'px';
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+      d.innerHTML = FORM_CONTROL_MARKUP[el.kind](el, false);
+    } else if (el.kind === 'divider') {
+      d.style.background = cssVal(el.bg, '#9a9a9a');
+    } else if (el.kind === 'spacer') {
+      // Purely a layout aid - invisible once exported, shown as a dashed
+      // placeholder outline here so it isn't totally impossible to find.
+      d.style.border = '1px dashed rgba(139,197,255,.4)'; d.style.background = 'rgba(139,197,255,.05)';
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center';
+      const ph = document.createElement('span'); ph.className = 'ph'; ph.style.fontSize = '10px'; ph.textContent = 'spacer'; d.appendChild(ph);
+    } else if (el.kind === 'badge') {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.boxSizing = 'border-box';
+      d.style.borderRadius = '999px';
+      if (!holoClass) d.style.background = bgValueFor(el);
+      d.style.color = el.color || '#000';
+      d.style.padding = (el.padding == null ? 6 : el.padding) + 'px';
+      d.style.fontSize = (el.fontSize || 13) + 'px';
+      d.style.fontWeight = '600';
+      d.textContent = el.text || '';
+    } else if (el.kind === 'avatar') {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.boxSizing = 'border-box';
+      d.style.borderRadius = '50%'; d.style.overflow = 'hidden';
+      const preview = el.localPreview;
+      if (preview) { d.style.backgroundImage = `url("${preview}")`; d.style.backgroundSize = 'cover'; d.style.backgroundPosition = 'center'; }
+      else { d.style.background = bgValueFor(el) || '#8bc5ff'; d.style.color = el.color || '#13202b'; d.style.fontSize = (el.fontSize || 16) + 'px'; d.style.fontWeight = '700'; d.textContent = (el.initials || '').slice(0, 3); }
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+    } else if (el.kind === 'spinner') {
+      d.classList.add('volt-ui-spinner');
+      const thick = Math.max(2, Math.round(Math.min(el.w, el.h) / 8));
+      d.style.borderWidth = thick + 'px'; d.style.borderColor = cssVal(el.color, '#8bc5ff');
+      d.style.animationDuration = (1 / Math.max(0.1, Number(el.speed) || 1)) + 's';
+      d.style.background = 'transparent';
     } else if (el.kind === 'button' && el.faceMode === 'image') {
       // An "image button": the picture is the whole face (App Inventor's
       // ImageButton), not a label drawn on top of it - no default button
@@ -1198,6 +1347,18 @@ function layerLabel(el) {
   if (el.kind === 'tracker') return el.name || ((el.variant || 'text') === 'bar' ? 'Progress bar' : 'Tracker');
   if (el.kind === 'arrangement') return el.name || 'Arrangement';
   if (el.kind === 'icon') return (ICON_LIBRARY[el.icon] || ICON_LIBRARY.star).label;
+  if (el.kind === 'checkbox') return el.label || 'Checkbox';
+  if (el.kind === 'toggle') return el.label || 'Toggle';
+  if (el.kind === 'radiogroup') return el.name || 'Radio group';
+  if (el.kind === 'slider') return 'Slider';
+  if (el.kind === 'dropdown') return 'Dropdown';
+  if (el.kind === 'textinput') return el.multiline ? 'Text area' : 'Text input';
+  if (el.kind === 'datepicker') return 'Date picker';
+  if (el.kind === 'divider') return 'Divider';
+  if (el.kind === 'spacer') return 'Spacer';
+  if (el.kind === 'badge') return el.text || 'Badge';
+  if (el.kind === 'avatar') return el.initials || 'Avatar';
+  if (el.kind === 'spinner') return 'Spinner';
   return el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1));
 }
 function layerIcon(el) {
@@ -1210,6 +1371,18 @@ function layerIcon(el) {
   if (el.kind === 'tracker') return '▰';
   if (el.kind === 'arrangement') return '▦';
   if (el.kind === 'icon') return '◎';
+  if (el.kind === 'checkbox') return '☑';
+  if (el.kind === 'toggle') return '⏻';
+  if (el.kind === 'radiogroup') return '◉';
+  if (el.kind === 'slider') return '🎚';
+  if (el.kind === 'dropdown') return '▾';
+  if (el.kind === 'textinput') return '✎';
+  if (el.kind === 'datepicker') return '📅';
+  if (el.kind === 'divider') return '—';
+  if (el.kind === 'spacer') return '␣';
+  if (el.kind === 'badge') return '🏷';
+  if (el.kind === 'avatar') return '◍';
+  if (el.kind === 'spinner') return '◠';
   return '▭';
 }
 function renderLayers() {
@@ -1436,6 +1609,49 @@ function renderProps() {
     const cur = ICON_LIBRARY[one.icon] ? one.icon : 'star';
     h += `<div class="field"><label>Icon</label><div class="iconGrid">${Object.keys(ICON_LIBRARY).map((k) => `<button type="button" data-seticon="${k}" class="${cur === k ? 'on' : ''}" title="${esc(ICON_LIBRARY[k].label)}">${iconSvgMarkup(k)}</button>`).join('')}</div></div>`;
   }
+  if (one && (one.kind === 'checkbox' || one.kind === 'toggle')) {
+    h += `<div class="field"><label>Label</label><input type="text" data-f="label" value="${esc(one.label || '')}" placeholder="${one.kind === 'toggle' ? 'Toggle' : 'Checkbox'}"></div>`;
+    h += `<div class="field"><label><input type="checkbox" data-fchk="checked" ${one.checked ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">${one.kind === 'toggle' ? 'On by default' : 'Checked by default'}</label></div>`;
+  }
+  if (one && (one.kind === 'radiogroup' || one.kind === 'dropdown')) {
+    if (one.kind === 'radiogroup') h += `<div class="field"><label>Name (groups the radio buttons)</label><input type="text" data-f="name" value="${esc(one.name || '')}" placeholder="radiogroup_1"></div>`;
+    const opts = Array.isArray(one.options) && one.options.length ? one.options : ['Option 1'];
+    h += `<div class="field"><label>Options (one per line)</label><textarea data-options rows="4">${esc(opts.join('\n'))}</textarea></div>`;
+    h += `<div class="field"><label>Selected by default</label><select data-f8="selectedIndex">${opts.map((o, i) => `<option value="${i}"${Number(one.selectedIndex || 0) === i ? ' selected' : ''}>${esc(o || 'Option ' + (i + 1))}</option>`).join('')}</select></div>`;
+  }
+  if (one && one.kind === 'slider') {
+    h += `<div class="field"><label>Minimum</label><input type="number" data-f="min" value="${one.min ?? 0}"></div>`;
+    h += `<div class="field"><label>Maximum</label><input type="number" data-f="max" value="${one.max ?? 100}"></div>`;
+    h += `<div class="field"><label>Step</label><input type="number" min="0.01" step="0.01" data-f="step" value="${one.step ?? 1}"></div>`;
+    h += `<div class="field"><label>Default value</label><input type="number" data-f="value" value="${one.value ?? 50}"></div>`;
+  }
+  if (one && one.kind === 'textinput') {
+    h += `<div class="field"><label>Placeholder</label><input type="text" data-f="placeholder" value="${esc(one.placeholder || '')}" placeholder="Type here…"></div>`;
+    h += `<div class="field"><label>Default value</label><input type="text" data-f="text" value="${esc(one.text || '')}"></div>`;
+    h += `<div class="field"><label><input type="checkbox" data-fchk="multiline" ${one.multiline ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Multiple lines (text area)</label></div>`;
+  }
+  if (one && one.kind === 'datepicker') {
+    h += `<div class="field"><label>Default date</label><input type="date" data-f="text" value="${esc(one.text || '')}"></div>`;
+  }
+  if (one && one.kind === 'divider') {
+    const orient = one.orientation === 'v' ? 'v' : 'h';
+    h += `<div class="field"><label>Orientation</label><div class="row"><button type="button" data-divorient="h" class="${orient === 'h' ? 'on' : ''}">— Horizontal</button><button type="button" data-divorient="v" class="${orient === 'v' ? 'on' : ''}">│ Vertical</button></div></div>`;
+    h += `<div class="field"><label>Thickness (px)</label><input type="number" min="1" max="40" data-f="thickness" value="${one.thickness || 2}"></div>`;
+  }
+  if (one && one.kind === 'spacer') {
+    h += `<div class="field"><div class="hint">Invisible once exported - it only reserves empty space between other pieces, the way a spacer does in Figma or App Inventor.</div></div>`;
+  }
+  if (one && one.kind === 'badge') {
+    h += `<div class="field"><label>Text</label><input type="text" data-f="text" value="${esc(one.text || '')}" placeholder="New"></div>`;
+  }
+  if (one && one.kind === 'avatar') {
+    h += `<div class="field"><label>Initials (shown when there's no photo)</label><input type="text" maxlength="3" data-f="initials" value="${esc(one.initials || '')}" placeholder="AB"></div>`;
+    const status = one.src ? ('Photo saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'No photo yet - showing initials');
+    h += `<div class="field"><label>Photo (optional)</label><div class="scriptbox">${status}</div><div class="row"><button type="button" data-act="replaceImage">${one.localPreview || one.src ? 'Replace photo…' : 'Choose photo…'}</button>${(one.localPreview || one.src) ? '<button type="button" data-act="clearAvatarPhoto">Remove photo</button>' : ''}</div></div>`;
+  }
+  if (one && one.kind === 'spinner') {
+    h += `<div class="field"><label>Speed (x)</label><input type="number" min="0.1" max="10" step="0.1" data-f="speed" value="${one.speed ?? 1}"></div>`;
+  }
   // Game-UI pieces (prompt/dialogue/tracker) are all named, so a script
   // elsewhere in the game can show/hide/update them by that name - the
   // same idea as a button's "callable from any script" screen functions,
@@ -1470,7 +1686,7 @@ function renderProps() {
   if (one && (one.kind === 'prompt' || one.kind === 'dialogue' || one.kind === 'tracker')) {
     h += `<div class="field"><label><input type="checkbox" data-fchk="startHidden" ${one.startHidden ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Hidden until shown by a script</label></div>`;
   }
-  if (one && !isMedia(one) && one.kind !== 'icon' && !(one.kind === 'tracker' && (one.variant || 'text') === 'bar')) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
+  if (one && !isMedia(one) && one.kind !== 'icon' && !NO_GENERIC_TEXT_KINDS.has(one.kind) && !(one.kind === 'tracker' && (one.variant || 'text') === 'bar')) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
   if (one && one.kind === 'prompt') {
     h += `<div class="field"><div class="scriptbox">Callable from any script: <code>voltShowPrompt(${jstr(one.name || '')})</code>, <code>voltHidePrompt(...)</code>, <code>voltTogglePrompt(...)</code></div></div>`;
   }
@@ -1486,7 +1702,7 @@ function renderProps() {
   if (one && one.kind === 'tracker') {
     h += `<div class="field"><div class="scriptbox">Callable from any script: <code>voltSetTracker(${jstr(one.name || '')}, ${(one.variant || 'text') === 'bar' ? '75' : '"3 / 5 keys"'})</code></div></div>`;
   }
-  if (!els.every(isMedia)) {
+  if (!els.every((e) => isMedia(e) || e.kind === 'spacer')) {
     const bgStyle = els[0].bgStyle || 'solid';
     h += `<div class="field"><label>Background</label><div class="swatch"><input type="color" data-f="bgSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].bg || '') ? els[0].bg : '#000000'}"><input type="text" data-f="bg" value="${esc(els[0].bg || '')}" placeholder="transparent"><button type="button" data-act="bgInvisible" title="Make the background fully transparent">Invisible</button></div>
       <select data-f3="bgStyle" style="margin-top:6px">
@@ -1505,7 +1721,7 @@ function renderProps() {
       if (bgStyle === 'gradient-linear') h += `<div class="field"><label>Gradient angle (deg)</label><input type="number" min="0" max="360" data-f="gradientAngle" value="${els[0].gradientAngle != null ? els[0].gradientAngle : 90}"></div>`;
     }
   }
-  if (els.some((e) => !isMedia(e))) {
+  if (els.some((e) => !isMedia(e) && e.kind !== 'spacer')) {
     const allIcons = els.every((e) => e.kind === 'icon');
     h += `<div class="field"><label>${allIcons ? 'Icon colour' : 'Text colour'}</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
     if (!allIcons) h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
@@ -1516,7 +1732,7 @@ function renderProps() {
   // A clip-path shape (anything but a plain rectangle) ignores border-radius
   // entirely, so the field would do nothing - hide it rather than leave a
   // control on screen that has no visible effect.
-  const hideRadius = one && one.kind === 'shape' && (one.shapeType || 'rectangle') !== 'rectangle';
+  const hideRadius = (one && one.kind === 'shape' && (one.shapeType || 'rectangle') !== 'rectangle') || (one && one.kind === 'spacer');
   if (!hideRadius) h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
   // Appearance: opacity, rotation, blur and a drop shadow - these work the
   // same way on every kind, Image and Video included, so unlike background/
@@ -1737,7 +1953,11 @@ const NAV_RUNTIME = `(function () {
     requestAnimationFrame(poll);
   })(0);
 })();`;
-const STRING_FIELDS = new Set(['hoverBg', 'hoverColor', 'outlineColor', 'fontCustom', 'tooltip', 'alt', 'ariaLabel']);
+const STRING_FIELDS = new Set(['hoverBg', 'hoverColor', 'outlineColor', 'fontCustom', 'tooltip', 'alt', 'ariaLabel', 'label', 'placeholder', 'initials']);
+// Kinds with their own dedicated content field(s) above (label, options,
+// placeholder/default value, badge text, ...) - the generic catch-all
+// "Text" textarea below would just be a confusing second control for them.
+const NO_GENERIC_TEXT_KINDS = new Set(['checkbox', 'toggle', 'radiogroup', 'slider', 'dropdown', 'textinput', 'datepicker', 'divider', 'spacer', 'badge', 'avatar', 'spinner']);
 function wireProps(els, one) {
   const box = $('#detailBox');
   box.querySelectorAll('[data-f]').forEach((inp) => {
@@ -1875,8 +2095,25 @@ function wireProps(els, one) {
       if (b.dataset.act === 'stackRow') makeStack('row');
       if (b.dataset.act === 'stackCol') makeStack('col');
       if (b.dataset.act === 'unstackSel') unstackSelected();
+      if (b.dataset.act === 'clearAvatarPhoto' && one) { one.src = ''; one.localPreview = ''; renderStage(); renderProps(); commit(); persist(); }
     });
   });
+  box.querySelectorAll('[data-options]').forEach((ta) => {
+    const apply = () => {
+      const opts = ta.value.split('\n').map((s) => s.trim()).filter(Boolean);
+      for (const e of els) { e.options = opts.length ? opts : ['Option 1']; if ((e.selectedIndex || 0) >= e.options.length) e.selectedIndex = 0; }
+      renderStage(); persist();
+    };
+    ta.addEventListener('input', apply);
+    ta.addEventListener('change', () => { apply(); renderProps(); commit(); });
+  });
+  box.querySelectorAll('[data-divorient]').forEach((b) => b.addEventListener('click', () => {
+    for (const e of els) {
+      if (e.orientation !== b.dataset.divorient) { const t = e.w; e.w = e.h; e.h = t; }
+      e.orientation = b.dataset.divorient;
+    }
+    renderProps(); renderStage(); commit(); persist();
+  }));
   box.querySelectorAll('[data-stackgap]').forEach((inp) => {
     const apply = () => {
       const sid = els[0] && els[0].stackId; if (sid == null) return;
@@ -1955,6 +2192,14 @@ $('#btnWide').onclick = () => { wide = !wide; toHost('wide', { on: wide }); $('#
 // ---------------------------------------------------------------------
 function cssVal(s, fallback) { const v = String(s || '').replace(/["'<>]/g, '').trim(); return v || fallback; }
 function isMediaKind(k) { return k === 'image' || k === 'video'; }
+// Kinds whose whole face is a native HTML form control (checkbox, toggle,
+// radio group, slider, dropdown, text input, date picker) - they share one
+// markup-builder function each (see checkboxMarkup() and friends above)
+// used by both the editor preview and codegen.
+const FORM_CONTROL_MARKUP = {
+  checkbox: checkboxMarkup, toggle: toggleMarkup, radiogroup: radioGroupMarkup,
+  slider: sliderMarkup, dropdown: dropdownMarkup, textinput: textInputMarkup, datepicker: dateInputMarkup,
+};
 function mediaVar(el) { return (el.kind === 'video' ? 'ui_vid_' : 'ui_img_') + el.id; }
 // Video playback settings, applied after the element is created (both the
 // Volt `video` keyword and toPlainJs() create it muted/looping/autoplaying).
@@ -2011,6 +2256,10 @@ const ANIM_CSS = "@keyframes voltAnimFloat{0%,100%{transform:translateY(0)}50%{t
   "@keyframes voltAnimPulse{0%,100%{box-shadow:0 0 0 rgba(255,200,120,0)}50%{box-shadow:0 0 18px 4px rgba(255,200,120,.55)}}.volt-anim-pulse.volt-anim-loop{animation:voltAnimPulse 1.8s ease-in-out infinite}.volt-anim-pulse:hover{animation:voltAnimPulse 1.8s ease-in-out 1}.volt-anim-pulse.volt-anim-play{animation:voltAnimPulse 1.8s ease-in-out 1}" +
   "@keyframes voltAnimSteam{0%{opacity:0;transform:translateY(0) scaleX(1)}20%{opacity:.5}100%{opacity:0;transform:translateY(-30px) scaleX(1.4)}}.volt-anim-steam{position:relative}.volt-anim-steam::before,.volt-anim-steam::after{content:'';position:absolute;top:-6px;width:40%;height:60%;left:30%;background:radial-gradient(ellipse at center,rgba(255,255,255,.55),transparent 70%);filter:blur(4px);pointer-events:none;opacity:0}.volt-anim-steam::after{left:15%;width:30%}.volt-anim-steam.volt-anim-loop::before,.volt-anim-steam.volt-anim-loop::after{animation:voltAnimSteam 3s ease-in infinite}.volt-anim-steam.volt-anim-loop::after{animation-delay:1.1s}.volt-anim-steam:hover::before,.volt-anim-steam:hover::after{animation:voltAnimSteam 3s ease-in 1}.volt-anim-steam.volt-anim-play::before,.volt-anim-steam.volt-anim-play::after{animation:voltAnimSteam 3s ease-in 1 forwards}" +
   "@keyframes voltAnimPour{0%{height:0}100%{height:82%}}@keyframes voltAnimPourLoop{0%,100%{height:0}50%{height:82%}}.volt-anim-pour{position:relative;overflow:hidden}.volt-anim-pour::before{content:'';position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(#6f4425,#4a2d18)}.volt-anim-pour.volt-anim-loop::before{animation:voltAnimPourLoop 2.6s ease-in-out infinite}.volt-anim-pour:hover::before{animation:voltAnimPour 1.4s ease-out 1 forwards}.volt-anim-pour.volt-anim-play::before{animation:voltAnimPour 1.4s ease-out 1 forwards}";
+// The Progress Spinner piece's rotating-ring animation, injected into the
+// generated page only when a spinner is actually used - same pattern as
+// ANIM_CSS/SPECIAL_BG_CSS above.
+const SPINNER_CSS = "@keyframes voltUiSpinnerSpin{to{transform:rotate(360deg)}}.volt-ui-spinner{border-radius:50%;border-style:solid;border-top-color:transparent!important;animation:voltUiSpinnerSpin linear infinite}";
 // For 'click'/'scroll' triggers the element needs a little runtime JS alongside its CSS
 // class, since those two can't be done in pure CSS the way ':hover' can.
 function animExtraFor(el, v) {
@@ -2264,6 +2513,7 @@ function genVoltLines() {
   const multi = doc.screens.length > 1;
   const anyHolo = doc.screens.some((s) => s.elements.some((el) => holoClassFor(el)));
   const anyAnim = doc.screens.some((s) => s.elements.some((el) => animClassFor(el)));
+  const anySpinner = doc.screens.some((s) => s.elements.some((el) => el.kind === 'spinner'));
   const anyGameUI = doc.screens.some((s) => s.elements.some((el) => el.kind === 'prompt' || el.kind === 'dialogue' || el.kind === 'tracker'));
   const lines = ['// --- UI Maker: generated HTML UI - edit freely from here down ---'];
   // A "Run a script" button calls a function that lives in its own script
@@ -2279,7 +2529,7 @@ function genVoltLines() {
   for (const f of scriptFiles) lines.push(`import "${String(f).replace(/["\\]/g, '')}"`);
   const seenMedia = new Set();
   for (const s of doc.screens) for (const el of s.elements) {
-    if (isMediaKind(el.kind) && el.src && !seenMedia.has(el.id)) {
+    if ((isMediaKind(el.kind) || (el.kind === 'avatar' && el.src)) && el.src && !seenMedia.has(el.id)) {
       seenMedia.add(el.id);
       lines.push(`${el.kind === 'video' ? 'video' : 'image'} ${mediaVar(el)} = "${el.src}"`);
     }
@@ -2294,6 +2544,7 @@ function genVoltLines() {
   const stateCss = doc.screens.map((sc) => sc.elements.map((el) => stateCssFor(el, '#ui_el_' + el.id)).join('')).join('');
   if (stateCss) lines.push(`# (() => { let st = document.getElementById('volt-ui-state-style'); if (!st) { st = document.createElement('style'); st.id = 'volt-ui-state-style'; document.head.appendChild(st); } st.textContent = ${jstr(stateCss)}; })();`);
   if (anyAnim) lines.push(`# (() => { if (!document.getElementById('volt-ui-anim-style')) { const st = document.createElement('style'); st.id = 'volt-ui-anim-style'; st.textContent = ${jstr(ANIM_CSS)}; document.head.appendChild(st); } })();`);
+  if (anySpinner) lines.push(`# (() => { if (!document.getElementById('volt-ui-spinner-style')) { const st = document.createElement('style'); st.id = 'volt-ui-spinner-style'; st.textContent = ${jstr(SPINNER_CSS)}; document.head.appendChild(st); } })();`);
   const anyTr = doc.screens.some((sc) => SCREEN_TRANSITIONS[sc.transition]);
   if (multi) {
     lines.push('# window.__voltUiNameToId = window.__voltUiNameToId || {};');
@@ -2372,6 +2623,42 @@ function genVoltLines() {
       else if (el.kind === 'icon') {
         const extra = 'display:flex;align-items:center;justify-content:center;box-sizing:border-box;';
         lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style + extra)}; v.innerHTML = ${jstr(iconSvgMarkup(el.icon))};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (FORM_CONTROL_MARKUP[el.kind]) {
+        // Checkbox/toggle/radio-group/slider/dropdown/text-input/date-picker
+        // all wrap a real native HTML control - interactive=true here (unlike
+        // the editor preview's pointer-events:none copy) so it's genuinely
+        // usable once exported.
+        const extra = 'display:flex;align-items:center;justify-content:flex-start;box-sizing:border-box;';
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style + extra)}; v.innerHTML = ${jstr(FORM_CONTROL_MARKUP[el.kind](el, true))};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (el.kind === 'divider') {
+        const extra = `background:${cssVal(el.bg, '#9a9a9a')};`;
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style + extra)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (el.kind === 'spacer') {
+        // Invisible by design - it only reserves empty space, so no text,
+        // background or border is emitted (the editor's dashed placeholder
+        // outline is a preview-only aid and never ships in generated output).
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style)}; ${target}.appendChild(v); })();`);
+      }
+      else if (el.kind === 'badge') {
+        const extra = 'border-radius:999px;font-weight:600;';
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.textContent = ${jstr(el.text || '')}; v.style.cssText = ${jstr(style + extra)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (el.kind === 'avatar') {
+        const extra = 'border-radius:50%;overflow:hidden;font-weight:700;display:flex;align-items:center;justify-content:center;';
+        if (el.src) {
+          const mv = mediaVar(el);
+          lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style + extra)}; v.style.backgroundImage = 'url(' + ${mv}.src + ')'; v.style.backgroundSize = 'cover'; v.style.backgroundPosition = 'center';${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        } else {
+          lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.textContent = ${jstr((el.initials || '').slice(0, 3))}; v.style.cssText = ${jstr(style + extra)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        }
+      }
+      else if (el.kind === 'spinner') {
+        const thick = Math.max(2, Math.round(Math.min(Number(el.w) || 8, Number(el.h) || 8) / 8));
+        const extra = `border-width:${thick}px;border-color:${cssVal(el.color, '#8bc5ff')};animation-duration:${1 / Math.max(0.1, Number(el.speed) || 1)}s;background:transparent;`;
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.classList.add('volt-ui-spinner'); v.style.cssText = ${jstr(style + extra)};${a11yFor(el, 'v')} ${target}.appendChild(v); })();`);
       }
       else if (el.kind === 'prompt') {
         const name = el.name || ('Prompt ' + el.id);
@@ -2539,6 +2826,18 @@ const INSERT_REGISTRY = [
   { id: 'shape', label: 'Shape', icon: '◆', category: 'Basic', hint: 'Circle, star, etc.', run: () => addShape() },
   { id: 'arrangement', label: 'Arrangement', icon: '▦', category: 'Layout', hint: 'Container that rows/columns its contents', run: () => addArrangement() },
   { id: 'icon', label: 'Icon', icon: '◎', category: 'Basic', hint: 'Pick from a built-in icon set', run: () => addIcon() },
+  { id: 'badge', label: 'Badge', icon: '🏷', category: 'Basic', hint: 'Small pill-shaped label', run: () => addBadge() },
+  { id: 'avatar', label: 'Avatar', icon: '◍', category: 'Basic', hint: 'Round photo or initials', run: () => addAvatar() },
+  { id: 'spinner', label: 'Progress spinner', icon: '◠', category: 'Basic', hint: 'Spinning loading ring', run: () => addSpinner() },
+  { id: 'checkbox', label: 'Checkbox', icon: '☑', category: 'Form', hint: 'Label + checkbox', run: () => addCheckbox() },
+  { id: 'toggle', label: 'Toggle / switch', icon: '⏻', category: 'Form', hint: 'Label + on/off switch', run: () => addToggle() },
+  { id: 'radiogroup', label: 'Radio button group', icon: '◉', category: 'Form', hint: 'Pick one of several options', run: () => addRadioGroup() },
+  { id: 'slider', label: 'Slider', icon: '🎚', category: 'Form', hint: 'Drag to pick a number', run: () => addSlider() },
+  { id: 'dropdown', label: 'Dropdown / picker', icon: '▾', category: 'Form', hint: 'Pick one from a list', run: () => addDropdown() },
+  { id: 'textinput', label: 'Text input', icon: '✎', category: 'Form', hint: 'A field the player can type in', run: () => addTextInput() },
+  { id: 'datepicker', label: 'Date picker', icon: '📅', category: 'Form', hint: 'Pick a calendar date', run: () => addDatePicker() },
+  { id: 'divider', label: 'Divider', icon: '—', category: 'Layout', hint: 'A thin separator line', run: () => addDivider() },
+  { id: 'spacer', label: 'Spacer', icon: '␣', category: 'Layout', hint: 'Invisible - reserves empty space', run: () => addSpacer() },
   { id: 'image', label: 'Image', icon: '▧', category: 'Media', hint: 'Import a picture', run: () => pickImageAndAdd() },
   { id: 'video', label: 'Video', icon: '▶', category: 'Media', hint: 'Import a video clip', run: () => pickVideoAndAdd() },
   { id: 'prompt', label: 'Prompt', icon: '⌨', category: 'Game', gameOnly: true, hint: 'Key + label, e.g. "E: Open"', run: () => addPrompt() },
