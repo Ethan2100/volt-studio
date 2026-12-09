@@ -218,12 +218,18 @@ function addAssistantMessage(result, skipHistory) {
   if (result.type === 'ui' && result.piece) {
     html += '<div class="actions"><span class="muted">Adding to your UI...</span></div>';
   }
+  if (result.type === 'uiFlow' && result.screens) {
+    html += '<div class="actions"><span class="muted">Adding the screens to UI Maker...</span></div>';
+  }
   const el = addMessageEl('assistant', html);
   if (result.type === 'code' && result.code) {
     applyCode(el, result.code);
   }
   if (result.type === 'ui' && result.piece) {
     applyUiPiece(el, result.piece);
+  }
+  if (result.type === 'uiFlow' && result.screens) {
+    applyUiFlow(el, result.screens);
   }
   if (result.type === 'photoSearch' && result.query) {
     runPhotoSearch(el, result.query);
@@ -302,6 +308,24 @@ async function applyUiPiece(el, piece) {
     actions.innerHTML = '<span class="muted">Added to UI Maker' + (result.scripted ? ' with a starter script.' : '.') + ' Open UI Maker to move, style, or remove it.</span>';
   } else {
     toast(result.error || "Couldn't add that.", true);
+    actions.innerHTML = '<span class="muted">Couldn\'t add that to UI Maker.</span>';
+  }
+}
+
+// Same immediate-apply shape as applyUiPiece, but for a whole connected
+// flow (ai/assistant.js's buildUiFlowScreens output): a plain array of
+// screens/elements with no real ids yet, which applyAiUiFlow in
+// renderer.js turns into real UI Maker screens and navigation wiring.
+async function applyUiFlow(el, screens) {
+  const actions = el.querySelector('.actions');
+  const result = await ask('aiApplyUiFlow', { screens });
+  if (result.ok) {
+    const names = (result.screenNames || []).join(' -> ');
+    actions.innerHTML = '<span class="muted">Added ' + (result.screenNames || []).length + ' screens to UI Maker (' + escapeHtml(names) + ')'
+      + (result.scripted ? ', with the checkout button wired to a starter script' : '')
+      + '. If another screen also shows at start, open UI Maker and uncheck "Visible at start" on the one you don\'t want overlapping.</span>';
+  } else {
+    toast(result.error || "Couldn't add that UI flow.", true);
     actions.innerHTML = '<span class="muted">Couldn\'t add that to UI Maker.</span>';
   }
 }

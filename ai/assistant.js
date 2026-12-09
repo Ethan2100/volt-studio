@@ -315,6 +315,172 @@ function extractPhotoQuery(message) {
   return stripped ? stripped.slice(0, 100) : null;
 }
 
+// --- UI Maker multi-screen order flows ----------------------------------
+//
+// "make a full coffeeshop website... to be done in ui maker" - distinct
+// from both the single-piece UI Maker feature above (one box/button) and
+// the #html multi-page site generator: this builds a connected 3-screen
+// UI Maker flow (pick order type -> choose an item -> checkout), wired
+// with real screen-navigation buttons, in one go. Same fixed-shape
+// discipline as buildMultiPageGrammar: the screen structure and
+// navigation wiring are always exactly these three screens, built
+// entirely in code below (buildUiFlowScreens) - the model only ever
+// supplies the handful of business-specific free-text fields (three menu
+// item names and a thank-you line), the same short-lease principle as
+// every other grammar in this file. The checkout word is checked with a
+// regex that also matches "check out" as two words (seen live in the
+// request that prompted this).
+const CHECKOUT_WORD_RE = /\bcheck\s*-?\s*out\b/i;
+function wantsUiFlow(message) {
+  const m = String(message || '');
+  const mentionsUiMaker = /\bui\s*maker\b/i.test(m);
+  const mentionsScreens = /\bscreens?\b/i.test(m) || CHECKOUT_WORD_RE.test(m);
+  const mentionsOrderFlow = /\border\b/i.test(m) || /\btake\s*-?\s*out\b/i.test(m) || /\bchoose\b/i.test(m) || CHECKOUT_WORD_RE.test(m);
+  return mentionsUiMaker && mentionsScreens && mentionsOrderFlow;
+}
+
+// Pulls the category of thing being chosen ("choose a drink" -> "drink")
+// so the flow's middle screen and its generated items fit what was asked
+// for, rather than always assuming "drink". Falls back to a generic noun
+// when nothing specific was named.
+function extractFlowItemNoun(message) {
+  const m = String(message || '');
+  const choose = m.match(/\bchoose\s+(?:an?\s+)?([a-z]+)/i);
+  return choose ? choose[1].toLowerCase() : 'item';
+}
+
+function buildUiFlowGrammar() {
+  return [
+    'root    ::= "item1: " shorttext "\\nitem2: " shorttext "\\nitem3: " shorttext "\\nthanks: " medtext',
+    "shorttext ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,30} \"\\\"\"",
+    "medtext   ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,120} \"\\\"\"",
+  ].join('\n');
+}
+
+function buildUiFlowSystemPrompt(itemNoun) {
+  const noun = itemNoun || 'item';
+  return `You are helping design a real business's ordering flow for a UI. Reply with exactly four lines, nothing else, no other words:
+item1: "..."
+item2: "..."
+item3: "..."
+thanks: "..."
+Each "item" is the short name of a real ${noun} this business would actually sell (a few words, title case) - never a placeholder and never just the word "${noun}" itself. "thanks" is one short sentence thanking the customer after they place their order.
+
+Example:
+item1: "Cappuccino"
+item2: "Latte"
+item3: "Cold Brew"
+thanks: "Thanks for your order - we'll have it ready shortly!"`;
+}
+
+function buildUiFlowUserPrompt({ name, description, itemNoun }) {
+  const n = String(name || '').trim().slice(0, 60) || 'My Shop';
+  const d = String(description || '').trim().slice(0, 300) || 'a small business';
+  const noun = itemNoun || 'item';
+  return `Business: "${n}", ${d}. List three real ${noun}s this business would sell, and a short thank-you line for after checkout.`;
+}
+
+function parseUiFlowOutput(raw) {
+  const text = String(raw || '');
+  const grab = (key) => (text.match(new RegExp(key + ':\\s*"([^"]*)"', 'i')) || [])[1];
+  return {
+    item1: (grab('item1') || '').trim(),
+    item2: (grab('item2') || '').trim(),
+    item3: (grab('item3') || '').trim(),
+    thanks: (grab('thanks') || '').trim(),
+  };
+}
+
+// Same "treating the slot name as the answer" failure mode as
+// uiPieceLabelLooksBad, plus a check for the model repeating the same
+// item three times - checked before PLACEHOLDER_BODIES is declared below,
+// so this is called lazily from chat(), by which point the file has
+// finished loading and the const is defined.
+function uiFlowLooksDegenerate(flow, itemNoun) {
+  const vals = [flow.item1, flow.item2, flow.item3, flow.thanks].map((v) => String(v || '').trim().toLowerCase());
+  if (vals.some((v) => !v)) return true;
+  const bad = new Set([...PLACEHOLDER_BODIES, String(itemNoun || '').toLowerCase()]);
+  if (bad.has(vals[0]) || bad.has(vals[1]) || bad.has(vals[2])) return true;
+  if (vals[0] === vals[1] || vals[1] === vals[2] || vals[0] === vals[2]) return true;
+  return false;
+}
+
+// Deterministic, model-free fallback (same role as deriveFallbackUiText)
+// for when the model can't produce three distinct, real-sounding items
+// even on a retry.
+function deriveFallbackUiFlow(itemNoun) {
+  const generic = {
+    drink: ['House Blend', 'Latte', 'Cold Brew'],
+    coffee: ['House Blend', 'Latte', 'Cold Brew'],
+    food: ['Chef Special', 'Daily Combo', 'Side Dish'],
+  };
+  const items = generic[String(itemNoun || '').toLowerCase()] || ['Classic', 'Special', 'Combo'];
+  return { item1: items[0], item2: items[1], item3: items[2], thanks: 'Thanks for your order!' };
+}
+
+// Pure data: the fixed 3-screen plan (Order Type -> Choose a <noun> ->
+// Checkout), business content filled in from the model's (or the
+// fallback's) output. Returns declarative screens/elements only -
+// real screen ids, element ids, and the actual game-data read/write all
+// happen in renderer.js's applyAiUiFlow, which owns the project root,
+// exactly like applyAiUiPiece does for a single piece. targetScreen here
+// is an INDEX into this returned array, not a real id yet - renderer.js
+// resolves it once the real screens (and their real ids) exist.
+function buildUiFlowScreens({ name, itemNoun, flow }) {
+  const noun = titleCaseShort(itemNoun || 'Item');
+  const shopName = String(name || 'This shop').trim();
+  return [
+    {
+      name: 'Order Type',
+      visibleAtStart: true,
+      elements: [
+        { kind: 'box', text: `${shopName} - How would you like to order?` },
+        { kind: 'button', text: 'Dine In', action: 'showScreen', targetScreen: 1 },
+        { kind: 'button', text: 'Takeout', action: 'showScreen', targetScreen: 1 },
+      ],
+    },
+    {
+      name: `Choose a ${noun}`,
+      visibleAtStart: false,
+      elements: [
+        { kind: 'box', text: `Choose a ${noun.toLowerCase()}` },
+        { kind: 'button', text: flow.item1, action: 'showScreen', targetScreen: 2 },
+        { kind: 'button', text: flow.item2, action: 'showScreen', targetScreen: 2 },
+        { kind: 'button', text: flow.item3, action: 'showScreen', targetScreen: 2 },
+      ],
+    },
+    {
+      name: 'Checkout',
+      visibleAtStart: false,
+      elements: [
+        { kind: 'box', text: 'Review your order, then place it below.' },
+        { kind: 'button', text: 'Place Order', action: 'script', script: flow.thanks },
+      ],
+    },
+  ];
+}
+
+// Same shape as generateUiPiece - one bounded free-text call, grammar-
+// constrained, no RAG (this has nothing to do with Volt syntax).
+async function generateUiFlow(runtime, { name, description, itemNoun }, temperature) {
+  const threads = Math.max(1, Math.min(4, os.cpus().length));
+  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  try {
+    const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
+    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildUiFlowGrammar() });
+    const system = buildUiFlowSystemPrompt(itemNoun);
+    const raw = await session.prompt(buildUiFlowUserPrompt({ name, description, itemNoun }), {
+      systemPrompt: system,
+      maxTokens: 220,
+      grammar,
+      temperature,
+    });
+    return parseUiFlowOutput(raw);
+  } finally {
+    await context.dispose();
+  }
+}
+
 function buildUiPieceGrammar() {
   // Always asks for both a label and an action line; for a 'box' piece the
   // action line is simply unused. One fixed shape, no open loops.
@@ -668,6 +834,31 @@ async function chat({ userDataPath, history, message, projectSource, assetFiles,
     return { type: 'photoSearch', text: `Searching Pixabay for "${query}"...`, query };
   }
 
+  // "to be done in ui maker" - checked before wantsUiPiece/classifyIntent
+  // so a request that also contains "website"/"checkout" (classifyIntent's
+  // own trigger words) doesn't fall through to the #html site generator
+  // just because it mentions them too.
+  if (wantsUiFlow(message) || wantsUiFlow(withPriorContext(history, message))) {
+    const context = withPriorContext(history, message);
+    const name = extractNameFromMessage(context);
+    if (!name) {
+      return { type: 'ask', text: 'What should I call the business, and describe it in a line? (e.g. "Cuppa Joy" - a cozy neighborhood coffee shop)' };
+    }
+    const itemNoun = extractFlowItemNoun(context);
+    let flow = await generateUiFlow(runtime, { name, description: context, itemNoun }, 0.6);
+    if (uiFlowLooksDegenerate(flow, itemNoun)) {
+      const retry = await generateUiFlow(runtime, { name, description: context, itemNoun }, 0.9);
+      flow = uiFlowLooksDegenerate(retry, itemNoun) ? deriveFallbackUiFlow(itemNoun) : retry;
+    }
+    const screens = buildUiFlowScreens({ name, itemNoun, flow });
+    const nounLabel = titleCaseShort(itemNoun);
+    return {
+      type: 'uiFlow',
+      text: `Here's a 3-screen order flow for "${name}" (Order Type -> Choose a ${nounLabel} -> Checkout) - want me to add it to UI Maker?`,
+      screens,
+    };
+  }
+
   if (wantsUiPiece(message) || wantsUiPiece(withPriorContext(history, message))) {
     const context = withPriorContext(history, message);
     const kind = classifyUiKind(context);
@@ -920,5 +1111,14 @@ module.exports = {
   sanitizeAssetFiles,
   wantsPhotoSearch,
   extractPhotoQuery,
+  wantsUiFlow,
+  extractFlowItemNoun,
+  buildUiFlowGrammar,
+  buildUiFlowSystemPrompt,
+  buildUiFlowUserPrompt,
+  parseUiFlowOutput,
+  uiFlowLooksDegenerate,
+  deriveFallbackUiFlow,
+  buildUiFlowScreens,
   chat,
 };

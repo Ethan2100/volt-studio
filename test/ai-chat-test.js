@@ -339,4 +339,80 @@ test('buildChatAnswerPrompt threads web results into the user turn', () => {
   assert.ok(user.includes('Plants convert light into energy.'));
 });
 
+// --- UI Maker multi-screen order flows -----------------------------------
+
+test('wantsUiFlow recognizes an "ui maker" multi-screen order request, including over classifyIntent\'s own "website"/"checkout" trigger words (seen live: the request that prompted this named a coffeeshop website but asked for it in UI Maker)', () => {
+  const real = 'make a full coffeeshop website with an order or take out first screen then choose a drink in the next and then a check out ui to be done in ui maker';
+  assert.strictEqual(assistant.wantsUiFlow(real), true);
+  assert.strictEqual(assistant.classifyIntent(real), 'code', 'sanity check: this message would otherwise be mistaken for a #html site request');
+  assert.strictEqual(assistant.wantsUiFlow('add a button that says hi'), false, 'an ordinary single-piece request should not trigger a whole flow');
+  assert.strictEqual(assistant.wantsUiFlow('make a 3-page website with a menu and checkout'), false, 'no "ui maker" mention - should stay on the #html path');
+});
+
+test('extractFlowItemNoun pulls the category from "choose a/an X", falling back to a generic noun', () => {
+  assert.strictEqual(assistant.extractFlowItemNoun('choose a drink in the next screen'), 'drink');
+  assert.strictEqual(assistant.extractFlowItemNoun('then choose an entree'), 'entree');
+  assert.strictEqual(assistant.extractFlowItemNoun('no choosing mentioned here'), 'item');
+});
+
+test('buildUiFlowGrammar has no open loop - a fixed 4-line shape, same discipline as every other grammar in this file', () => {
+  const g = assistant.buildUiFlowGrammar();
+  assert.ok(g.includes('item1') && g.includes('item2') && g.includes('item3') && g.includes('thanks'));
+  assert.ok(!/root\s*::=.*[a-zA-Z_]\*/.test(g), 'no open "*" loop in root');
+});
+
+test('parseUiFlowOutput reads all four labeled fields back out of the model output', () => {
+  const flow = assistant.parseUiFlowOutput('item1: "Latte"\nitem2: "Cappuccino"\nitem3: "Cold Brew"\nthanks: "Thanks for your order!"');
+  assert.deepStrictEqual(flow, { item1: 'Latte', item2: 'Cappuccino', item3: 'Cold Brew', thanks: 'Thanks for your order!' });
+});
+
+test('uiFlowLooksDegenerate catches a missing field, the item-noun itself echoed back, and three identical items', () => {
+  const good = { item1: 'Latte', item2: 'Cappuccino', item3: 'Cold Brew', thanks: 'Thanks!' };
+  assert.strictEqual(assistant.uiFlowLooksDegenerate(good, 'drink'), false);
+  assert.strictEqual(assistant.uiFlowLooksDegenerate({ item1: 'Latte', item2: '', item3: 'Cold Brew', thanks: 'Thanks!' }, 'drink'), true, 'missing field');
+  assert.strictEqual(assistant.uiFlowLooksDegenerate({ item1: 'drink', item2: 'Cappuccino', item3: 'Cold Brew', thanks: 'Thanks!' }, 'drink'), true, 'item-noun echoed back as an item');
+  assert.strictEqual(assistant.uiFlowLooksDegenerate({ item1: 'Latte', item2: 'Latte', item3: 'Latte', thanks: 'Thanks!' }, 'drink'), true, 'three identical items');
+});
+
+test('deriveFallbackUiFlow is deterministic and never returns an empty field', () => {
+  const flow = assistant.deriveFallbackUiFlow('drink');
+  assert.strictEqual(assistant.uiFlowLooksDegenerate(flow, 'drink'), false, 'the fallback itself must pass its own degeneracy check');
+  const generic = assistant.deriveFallbackUiFlow('something unusual');
+  assert.strictEqual(assistant.uiFlowLooksDegenerate(generic, 'something unusual'), false);
+});
+
+test('buildUiFlowScreens produces the fixed 3-screen plan with navigation wired as array indices, ready for renderer.js to resolve into real screen ids', () => {
+  const flow = { item1: 'Latte', item2: 'Cappuccino', item3: 'Cold Brew', thanks: 'Thanks for your order!' };
+  const screens = assistant.buildUiFlowScreens({ name: 'Cuppa Joy', itemNoun: 'drink', flow });
+  assert.strictEqual(screens.length, 3);
+  assert.strictEqual(screens[0].name, 'Order Type');
+  assert.strictEqual(screens[0].visibleAtStart, true);
+  assert.strictEqual(screens[1].name, 'Choose a Drink');
+  assert.strictEqual(screens[1].visibleAtStart, false);
+  assert.strictEqual(screens[2].name, 'Checkout');
+  assert.strictEqual(screens[2].visibleAtStart, false);
+
+  // Every button on screens 0 and 1 should point forward by index, never
+  // to itself or backward, and the final screen's button should be a
+  // script carrying the generated thank-you line, not a navigation.
+  for (const el of screens[0].elements) {
+    if (el.kind !== 'button') continue;
+    assert.strictEqual(el.action, 'showScreen');
+    assert.strictEqual(el.targetScreen, 1);
+  }
+  for (const el of screens[1].elements) {
+    if (el.kind !== 'button') continue;
+    assert.strictEqual(el.action, 'showScreen');
+    assert.strictEqual(el.targetScreen, 2);
+  }
+  const checkoutButton = screens[2].elements.find((el) => el.kind === 'button');
+  assert.strictEqual(checkoutButton.action, 'script');
+  assert.strictEqual(checkoutButton.script, 'Thanks for your order!');
+
+  // The three generated item names should actually appear as button text
+  // on the "Choose a Drink" screen, not get lost or placeholder'd away.
+  const itemLabels = screens[1].elements.filter((el) => el.kind === 'button').map((el) => el.text);
+  assert.deepStrictEqual(itemLabels, ['Latte', 'Cappuccino', 'Cold Brew']);
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? 'some failed' : '0 failed'}`);

@@ -1271,6 +1271,87 @@ async function applyAiUiPiece(entry, m, reply) {
   }
 }
 
+// "to be done in ui maker" - same bounded-access shape as applyAiUiPiece
+// above, but for a whole connected flow at once: ai/assistant.js hands
+// over a pure data plan (screens + elements, no ids yet, 'targetScreen'
+// as an index into its own array), and this is the one place that turns
+// it into real UI Maker screens with real ids and real navigation wiring
+// - the model and the rest of ai/assistant.js never touch the project's
+// actual game-data file or get real screen ids to invent with.
+const AI_UI_FLOW_ELEMENT_KINDS = ['box', 'button'];
+async function applyAiUiFlow(entry, m, reply) {
+  if (!state.projectRoot) {
+    reply({ type: 'aiUiFlowApplied', req: m.req, ok: false, error: 'Open or save this game in a project folder first.' });
+    return;
+  }
+  const plan = Array.isArray(m.screens) ? m.screens.slice(0, 8) : null;
+  if (!plan || !plan.length) {
+    reply({ type: 'aiUiFlowApplied', req: m.req, ok: false, error: 'No screens to add.' });
+    return;
+  }
+  try {
+    const data = await api.readGameData(state.projectRoot);
+    if (!data.uiMaker || typeof data.uiMaker !== 'object') {
+      data.uiMaker = { activeScreenId: null, screens: [], presets: [], target: 'game', pageTitle: '', pageDescription: '', pageFile: '' };
+    }
+    if (!Array.isArray(data.uiMaker.screens)) data.uiMaker.screens = [];
+
+    // Create every new screen first (with real ids) so a 'showScreen'
+    // button on an earlier screen can target a later one, in either
+    // direction, before any elements are added.
+    const newScreens = plan.map((s) => {
+      const screen = { id: nextUiMakerId(data.uiMaker), name: String((s && s.name) || 'Screen').trim().slice(0, 40) || 'Screen', canvasW: 1280, canvasH: 720, visibleAtStart: !!(s && s.visibleAtStart), transition: '', elements: [] };
+      data.uiMaker.screens.push(screen);
+      return screen;
+    });
+
+    let scripted = false;
+    for (let i = 0; i < plan.length; i++) {
+      const planEls = Array.isArray(plan[i] && plan[i].elements) ? plan[i].elements : [];
+      const realScreen = newScreens[i];
+      for (let j = 0; j < planEls.length && j < 12; j++) {
+        const planEl = planEls[j] || {};
+        if (!AI_UI_FLOW_ELEMENT_KINDS.includes(planEl.kind)) continue;
+        const off = (j % 6) * 24;
+        const rawText = String(planEl.text || '').trim();
+        const isButton = planEl.kind === 'button';
+        const text = (rawText || (isButton ? 'Button' : 'Label text')).slice(0, isButton ? 40 : 140);
+        const el = isButton
+          ? { id: nextUiMakerId(data.uiMaker), kind: 'button', x: 20 + off, y: 20 + off, w: 22, h: 9, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text, action: 'script', linkUrl: '', linkNewTab: false, file: '', fn: '', targetScreen: null, scriptPending: false }
+          : { id: nextUiMakerId(data.uiMaker), kind: 'box', x: 20 + off, y: 20 + off, w: 56, h: 14, unit: 'pct', bg: '#ffd23f', color: '#1b1600', padding: 10, radius: 8, fontSize: 16, text };
+
+        if (isButton && planEl.action === 'showScreen' && Number.isInteger(planEl.targetScreen) && newScreens[planEl.targetScreen]) {
+          el.action = 'showScreen';
+          el.targetScreen = newScreens[planEl.targetScreen].id;
+        } else if (isButton && planEl.action === 'script' && String(planEl.script || '').trim()) {
+          const scriptLine = String(planEl.script).trim().slice(0, 120).replace(/"/g, "'");
+          const scriptResult = await new Promise((resolve) => {
+            openWorldStudioScript(entry, { name: text, code: `print "${scriptLine}"` }, resolve);
+          });
+          if (scriptResult && scriptResult.type === 'scriptOpened') {
+            el.file = scriptResult.file;
+            el.fn = scriptResult.fn;
+            scripted = true;
+          }
+        }
+        realScreen.elements.push(el);
+      }
+    }
+
+    if (!data.uiMaker.activeScreenId || !data.uiMaker.screens.some((s) => s.id === data.uiMaker.activeScreenId)) {
+      data.uiMaker.activeScreenId = newScreens[0].id;
+    }
+
+    await api.writeGameData(state.projectRoot, data);
+    for (const panel of panelTabEls) {
+      if (panel.frame) { try { panel.frame.contentWindow.postMessage({ voltHost: 1, type: 'gameDataUpdated', data }, '*'); } catch { /* panel may be reloading */ } }
+    }
+    reply({ type: 'aiUiFlowApplied', req: m.req, ok: true, screenNames: newScreens.map((s) => s.name), scripted });
+  } catch (err) {
+    reply({ type: 'aiUiFlowApplied', req: m.req, ok: false, error: err.message || 'Could not add that UI flow.' });
+  }
+}
+
 async function loadPlugins() {
   const plugins = await api.pluginsList();
 
@@ -1404,6 +1485,7 @@ window.addEventListener('message', (ev) => {
     // bounded, already-validated bridge call. Only called after the user
     // explicitly confirms in the chat panel.
     case 'aiApplyUiPiece': applyAiUiPiece(entry, m, reply); break;
+    case 'aiApplyUiFlow': applyAiUiFlow(entry, m, reply); break;
     // A panel (World Studio's model import, a future UI editor's image
     // import) hands over raw bytes it already read with its own file
     // picker; this is the only way those bytes ever become a real file in
