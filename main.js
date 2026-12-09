@@ -29,7 +29,7 @@ let busy = false;            // an upload is running
 //  Settings (saved in the app's data folder)
 // ---------------------------------------------------------------------
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
-let settings = { arduinoCli: '', board: 'arduino:avr:uno', port: '', lastFile: '', fontSize: 15, baud: 9600, pixabayApiKey: '', joltWebSearchEnabled: true };
+let settings = { arduinoCli: '', board: 'arduino:avr:uno', port: '', lastFile: '', fontSize: 15, baud: 9600, pixabayApiKey: '', joltWebSearchEnabled: true, arcUserName: '', arcOnboarded: false };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, 'utf8'))); } catch { /* first run */ }
 // The AI tab and its Gemini/Anthropic keys were removed; an old
 // settings.json may still carry those fields, but they're dead weight now.

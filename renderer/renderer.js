@@ -1464,12 +1464,18 @@ window.addEventListener('message', (ev) => {
         req: m.req,
         pixabayApiKey: state.settings.pixabayApiKey || '',
         joltWebSearchEnabled: state.settings.joltWebSearchEnabled !== false,
+        arcUserName: state.settings.arcUserName || '',
+        arcOnboarded: !!state.settings.arcOnboarded,
       });
       break;
     case 'aiSetSettings': {
       const patch = {};
       if (typeof m.pixabayApiKey === 'string') patch.pixabayApiKey = m.pixabayApiKey.trim();
       if (typeof m.joltWebSearchEnabled === 'boolean') patch.joltWebSearchEnabled = m.joltWebSearchEnabled;
+      // One-time install intro ("add name and what you do one time") - the
+      // panel sends this once, right after the person submits their name.
+      if (typeof m.arcUserName === 'string') patch.arcUserName = m.arcUserName.trim().slice(0, 40);
+      if (typeof m.arcOnboarded === 'boolean') patch.arcOnboarded = m.arcOnboarded;
       api.setSettings(patch).then((saved) => {
         state.settings = saved || state.settings;
         reply({ type: 'aiSettingsSaved', req: m.req, ok: true });

@@ -52,6 +52,10 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
 .photoGrid img{width:92px;height:68px;object-fit:cover;border-radius:var(--radius-sm);border:1px solid var(--line);cursor:pointer;display:block}
 .photoGrid img:hover{border-color:var(--line2)}
 .photoGrid .by{font-size:10px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#onboardCard{margin:16px}
+#onboardCard h2{margin:0 0 8px;font-size:15px}
+#onboardCard ul{margin:10px 0 14px;padding-left:18px;color:var(--muted);font-size:12px;line-height:1.6}
+#onboardCard .row{margin-top:10px}
 </style>
 </head>
 <body>
@@ -64,6 +68,10 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
 </header>
 
 <div id="settingsCard" class="card">
+  <div class="row" style="flex-direction:column;align-items:stretch">
+    <label for="userNameInput">Your name</label>
+    <input id="userNameInput" placeholder="What should Arc call you?">
+  </div>
   <div class="row">
     <input type="checkbox" id="webSearchToggle">
     <label for="webSearchToggle" style="margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)">Let Arc search the web to answer general questions</label>
@@ -75,6 +83,22 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
   </div>
   <div class="row" style="margin-top:10px">
     <button class="primary" id="btnSaveSettings">Save</button>
+  </div>
+</div>
+
+<div id="onboardCard" class="card" style="display:none">
+  <h2>Hi, I'm Arc.</h2>
+  <p class="muted" style="margin:0">Volt Studio's built-in AI assistant. Here's what I can do:</p>
+  <ul>
+    <li>Answer questions about Volt (this app's own language), grounded in its real docs and examples</li>
+    <li>Write and insert real Volt code, including whole multi-page websites</li>
+    <li>Add buttons, text boxes, or a whole connected ordering flow straight into UI Maker</li>
+    <li>Optionally search the web or find a stock photo on Pixabay, only when you turn that on in Settings</li>
+  </ul>
+  <p class="muted" style="margin:0 0 8px">I run entirely on this computer once my model is downloaded - what should I call you?</p>
+  <div class="row">
+    <input id="onboardNameInput" placeholder="Your name (optional)">
+    <button class="primary" id="btnOnboardDone">Get started</button>
   </div>
 </div>
 
@@ -115,7 +139,7 @@ function toast(msg, err) {
 
 window.addEventListener('message', (e) => {
   const m = e.data; if (!m || m.voltHost !== 1) return;
-  if (m.type === 'hello') { checkStatus(); }
+  if (m.type === 'hello') { init(); }
   if (host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'aiDownloadProgress') {
     $('progWrap').style.display = 'block';
@@ -125,6 +149,37 @@ window.addEventListener('message', (e) => {
   }
 });
 
+// "when in install add name and what you do one time" - a one-time intro
+// card, shown once before the normal download/chat cards, that explains
+// what Arc does and asks what to call the user. Gated on a plain settings
+// flag (arcOnboarded) saved through the same aiGetSettings/aiSetSettings
+// bridge as everything else in Settings - so it only ever shows once per
+// install, not once per session.
+let userName = '';
+async function init() {
+  const s = await ask('aiGetSettings');
+  userName = s.arcUserName || '';
+  if (!s.arcOnboarded) {
+    $('onboardCard').style.display = 'block';
+    $('onboardNameInput').value = userName;
+    $('onboardNameInput').focus();
+    return;
+  }
+  checkStatus();
+}
+
+$('btnOnboardDone').addEventListener('click', finishOnboarding);
+$('onboardNameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); finishOnboarding(); }
+});
+async function finishOnboarding() {
+  userName = $('onboardNameInput').value.trim().slice(0, 40);
+  $('btnOnboardDone').disabled = true;
+  await ask('aiSetSettings', { arcUserName: userName, arcOnboarded: true });
+  $('onboardCard').style.display = 'none';
+  checkStatus();
+}
+
 let greeted = false;
 async function checkStatus() {
   const status = await ask('aiStatus');
@@ -133,7 +188,8 @@ async function checkStatus() {
     $('chatCard').style.display = 'flex';
     if (!greeted) {
       greeted = true;
-      addAssistantMessage({ type: 'chat', text: "Hey, I'm Arc. Ask me about Volt, or tell me what to build (e.g. \"make a site for Cuppa Joy, a cozy coffee shop\")." }, true);
+      const hi = userName ? `Hey ${userName}, I'm Arc.` : "Hey, I'm Arc.";
+      addAssistantMessage({ type: 'chat', text: `${hi} Ask me about Volt, or tell me what to build (e.g. "make a site for Cuppa Joy, a cozy coffee shop").` }, true);
     }
   } else {
     $('downloadCard').style.display = 'block';
@@ -145,17 +201,23 @@ $('btnSettings').addEventListener('click', async () => {
   const card = $('settingsCard');
   if (card.style.display === 'block') { card.style.display = 'none'; return; }
   const s = await ask('aiGetSettings');
+  $('userNameInput').value = s.arcUserName || '';
   $('webSearchToggle').checked = s.joltWebSearchEnabled !== false;
   $('pixabayKeyInput').value = s.pixabayApiKey || '';
   card.style.display = 'block';
 });
 $('btnSaveSettings').addEventListener('click', async () => {
+  const name = $('userNameInput').value.trim().slice(0, 40);
   const result = await ask('aiSetSettings', {
+    arcUserName: name,
     joltWebSearchEnabled: $('webSearchToggle').checked,
     pixabayApiKey: $('pixabayKeyInput').value.trim(),
   });
-  if (result.ok) { toast('Saved.'); $('settingsCard').style.display = 'none'; }
-  else toast(result.error || "Couldn't save settings.", true);
+  if (result.ok) {
+    userName = name; // so a later greeting in this same session picks it up
+    toast('Saved.');
+    $('settingsCard').style.display = 'none';
+  } else toast(result.error || "Couldn't save settings.", true);
 });
 
 $('btnDownload').addEventListener('click', async () => {
