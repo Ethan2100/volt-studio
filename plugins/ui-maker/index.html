@@ -104,6 +104,10 @@ h3.foldable{cursor:pointer}
 .anchorGrid{display:grid;grid-template-columns:repeat(3,30px);gap:3px}
 .anchorGrid button{padding:3px 0;font-size:12px;line-height:1.2}
 .anchorGrid button.on{background:var(--accent);border-color:var(--accent);color:#1b1600}
+.iconGrid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;max-height:168px;overflow:auto}
+.iconGrid button{padding:5px;display:flex;align-items:center;justify-content:center;aspect-ratio:1}
+.iconGrid button svg{width:100%;height:100%;color:inherit}
+.iconGrid button.on{background:var(--accent);border-color:var(--accent);color:#1b1600}
 .el .pin{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--accent2);box-shadow:0 0 0 2px #0c1018;pointer-events:none;translate:-50% -50%}
 #marquee{position:absolute;border:1px dashed var(--accent2);background:rgba(139,197,255,.12);pointer-events:none}
 .guide{position:absolute;pointer-events:none;z-index:5}
@@ -518,6 +522,49 @@ function addShape() {
   const el = { id: uid(), kind: 'shape', shapeType: 'circle', x: 20 + off, y: 20 + off, w: 16, h: 16, unit: 'pct', bg: '#8bc5ff', bg2: '#ffffff', gradientAngle: 90, color: '#1b1600', padding: 0, radius: 0, fontSize: 16, text: '', borderWidth: 0, borderColor: '#000000' };
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
 }
+// Icon: a single small symbol from a built-in library, not a photo import
+// like Image - good for button glyphs, list bullets or a badge. Each entry
+// is a self-drawn, line-style SVG body (24x24 viewBox, `currentColor` so
+// the piece's own "Icon colour" field tints it) rather than a real icon
+// font or foundry's artwork, so there's nothing to attribute or license.
+const ICON_LIBRARY = {
+  home: { label: 'Home', body: '<path d="M3 11l9-7 9 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  search: { label: 'Search', body: '<circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2"/><line x1="15" y1="15" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  heart: { label: 'Heart', body: '<path d="M12 21s-7.5-4.6-10-9.3C.6 8.6 2 5 5.5 5 8 5 9.7 6.6 12 9.3 14.3 6.6 16 5 18.5 5 22 5 23.4 8.6 22 11.7 19.5 16.4 12 21 12 21z" fill="currentColor"/>' },
+  star: { label: 'Star', body: '<polygon points="12,2 15,9 22,9 16.5,13.5 18.5,21 12,16.8 5.5,21 7.5,13.5 2,9 9,9" fill="currentColor"/>' },
+  check: { label: 'Check', body: '<polyline points="4,13 9,18 20,6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' },
+  close: { label: 'Close', body: '<line x1="5" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><line x1="19" y1="5" x2="5" y2="19" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' },
+  plus: { label: 'Plus', body: '<line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' },
+  minus: { label: 'Minus', body: '<line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' },
+  'arrow-left': { label: 'Arrow left', body: '<line x1="20" y1="12" x2="4" y2="12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><polyline points="10,6 4,12 10,18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' },
+  'arrow-right': { label: 'Arrow right', body: '<line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><polyline points="14,6 20,12 14,18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' },
+  'arrow-up': { label: 'Arrow up', body: '<line x1="12" y1="20" x2="12" y2="4" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><polyline points="6,10 12,4 18,10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' },
+  'arrow-down': { label: 'Arrow down', body: '<line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><polyline points="6,14 12,20 18,14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' },
+  menu: { label: 'Menu', body: '<line x1="4" y1="7" x2="20" y2="7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><line x1="4" y1="17" x2="20" y2="17" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' },
+  settings: { label: 'Settings', body: '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 3"/>' },
+  user: { label: 'User', body: '<circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  cart: { label: 'Cart', body: '<circle cx="9" cy="20" r="1.5" fill="currentColor"/><circle cx="18" cy="20" r="1.5" fill="currentColor"/><path d="M3 4h2l2.4 12.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.6L21 8H6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  bell: { label: 'Bell', body: '<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  mail: { label: 'Mail', body: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="3,7 12,13 21,7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' },
+  phone: { label: 'Phone', body: '<path d="M5 4h4l1.5 4.5L8 10a12 12 0 0 0 6 6l1.5-2.5L20 15v4a1.5 1.5 0 0 1-1.6 1.5C9.9 20 4 14.1 3.5 5.6A1.5 1.5 0 0 1 5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' },
+  calendar: { label: 'Calendar', body: '<rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><line x1="3" y1="10" x2="21" y2="10" stroke="currentColor" stroke-width="2"/><line x1="8" y1="3" x2="8" y2="7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="16" y1="3" x2="16" y2="7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  clock: { label: 'Clock', body: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="12" x2="12" y2="7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="12" y1="12" x2="16" y2="14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  lock: { label: 'Lock', body: '<rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2"/>' },
+  trash: { label: 'Trash', body: '<path d="M4 7h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' },
+  download: { label: 'Download', body: '<line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="6,10 12,16 18,10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="4" y1="20" x2="20" y2="20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  upload: { label: 'Upload', body: '<line x1="12" y1="21" x2="12" y2="9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><polyline points="6,14 12,8 18,14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="4" y1="4" x2="20" y2="4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  info: { label: 'Info', body: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="11" x2="12" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor"/>' },
+  warning: { label: 'Warning', body: '<path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><line x1="12" y1="10" x2="12" y2="14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.1" fill="currentColor"/>' },
+};
+function iconSvgMarkup(iconId) {
+  const entry = ICON_LIBRARY[iconId] || ICON_LIBRARY.star;
+  return `<svg viewBox="0 0 24 24" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${entry.body}</svg>`;
+}
+function addIcon() {
+  const off = cascade();
+  const el = { id: uid(), kind: 'icon', icon: 'star', x: 20 + off, y: 20 + off, w: 8, h: 8, unit: 'pct', bg: '', color: '#1b1600', padding: 2, radius: 0, borderWidth: 0, borderColor: '#000000' };
+  ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
+}
 // Arrangement: a visible container (App Inventor style) that lays its
 // members out in a row or column with an even gap, inside its own
 // rectangle - unlike a live stack, it's a real piece you can see, move,
@@ -772,6 +819,14 @@ function renderStage() {
         lbl.textContent = Math.round(pct) + '%';
         d.appendChild(lbl);
       }
+    } else if (el.kind === 'icon') {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.boxSizing = 'border-box';
+      if (!holoClass) d.style.background = bgValueFor(el);
+      d.style.color = el.color || '#000';
+      d.style.padding = (el.padding || 0) + 'px';
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+      d.innerHTML = iconSvgMarkup(el.icon);
     } else {
       if (!holoClass) d.style.background = bgValueFor(el);
       d.style.color = el.color || '#000';
@@ -1122,6 +1177,7 @@ function layerLabel(el) {
   if (el.kind === 'dialogue') return el.name || ((el.variant || 'dialogue') === 'toast' ? 'Notification' : 'Dialogue');
   if (el.kind === 'tracker') return el.name || ((el.variant || 'text') === 'bar' ? 'Progress bar' : 'Tracker');
   if (el.kind === 'arrangement') return el.name || 'Arrangement';
+  if (el.kind === 'icon') return (ICON_LIBRARY[el.icon] || ICON_LIBRARY.star).label;
   return el.text || (el.kind.charAt(0).toUpperCase() + el.kind.slice(1));
 }
 function layerIcon(el) {
@@ -1133,6 +1189,7 @@ function layerIcon(el) {
   if (el.kind === 'dialogue') return '❝';
   if (el.kind === 'tracker') return '▰';
   if (el.kind === 'arrangement') return '▦';
+  if (el.kind === 'icon') return '◎';
   return '▭';
 }
 function renderLayers() {
@@ -1355,6 +1412,10 @@ function renderProps() {
       <option value="star"${shapeType === 'star' ? ' selected' : ''}>Star</option>
     </select></div>`;
   }
+  if (one && one.kind === 'icon') {
+    const cur = ICON_LIBRARY[one.icon] ? one.icon : 'star';
+    h += `<div class="field"><label>Icon</label><div class="iconGrid">${Object.keys(ICON_LIBRARY).map((k) => `<button type="button" data-seticon="${k}" class="${cur === k ? 'on' : ''}" title="${esc(ICON_LIBRARY[k].label)}">${iconSvgMarkup(k)}</button>`).join('')}</div></div>`;
+  }
   // Game-UI pieces (prompt/dialogue/tracker) are all named, so a script
   // elsewhere in the game can show/hide/update them by that name - the
   // same idea as a button's "callable from any script" screen functions,
@@ -1389,7 +1450,7 @@ function renderProps() {
   if (one && (one.kind === 'prompt' || one.kind === 'dialogue' || one.kind === 'tracker')) {
     h += `<div class="field"><label><input type="checkbox" data-fchk="startHidden" ${one.startHidden ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Hidden until shown by a script</label></div>`;
   }
-  if (one && !isMedia(one) && !(one.kind === 'tracker' && (one.variant || 'text') === 'bar')) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
+  if (one && !isMedia(one) && one.kind !== 'icon' && !(one.kind === 'tracker' && (one.variant || 'text') === 'bar')) h += `<div class="field"><label>Text${one.kind === 'shape' ? ' (optional)' : ''}</label><textarea data-f="text" rows="2">${esc(one.text || '')}</textarea></div>`;
   if (one && one.kind === 'prompt') {
     h += `<div class="field"><div class="scriptbox">Callable from any script: <code>voltShowPrompt(${jstr(one.name || '')})</code>, <code>voltHidePrompt(...)</code>, <code>voltTogglePrompt(...)</code></div></div>`;
   }
@@ -1425,10 +1486,11 @@ function renderProps() {
     }
   }
   if (els.some((e) => !isMedia(e))) {
-    h += `<div class="field"><label>Text colour</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
-    h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
+    const allIcons = els.every((e) => e.kind === 'icon');
+    h += `<div class="field"><label>${allIcons ? 'Icon colour' : 'Text colour'}</label><div class="swatch"><input type="color" data-f="colorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].color || '') ? els[0].color : '#000000'}"><input type="text" data-f="color" value="${esc(els[0].color || '')}"></div></div>`;
+    if (!allIcons) h += `<div class="field"><label>Font size (px)</label><input type="number" min="6" max="200" data-f="fontSize" value="${els[0].fontSize || 16}"></div>`;
     h += `<div class="field"><label>Padding (px)</label><input type="number" min="0" max="200" data-f="padding" value="${els[0].padding || 0}"></div>`;
-    { const te = els.find((e) => !isMedia(e)); h += gOpen('text', 'More text style', !!(te.fontFamily || te.fontWeight || te.italic || te.textAlign || te.lineHeight || te.letterSpacing || te.outlineWidth || te.textShadow)) + textStyleFields(te) + gClose; }
+    if (!allIcons) { const te = els.find((e) => !isMedia(e) && e.kind !== 'icon'); if (te) h += gOpen('text', 'More text style', !!(te.fontFamily || te.fontWeight || te.italic || te.textAlign || te.lineHeight || te.letterSpacing || te.outlineWidth || te.textShadow)) + textStyleFields(te) + gClose; }
     h += `<div class="field"><label>Border</label><div class="row"><input type="number" min="0" max="40" data-f="borderWidth" value="${els[0].borderWidth || 0}" placeholder="0" style="max-width:68px"><div class="swatch" style="flex:1"><input type="color" data-f="borderColorSwatch" value="${/^#[0-9a-f]{6}$/i.test(els[0].borderColor || '') ? els[0].borderColor : '#000000'}"><input type="text" data-f="borderColor" value="${esc(els[0].borderColor || '')}" placeholder="#000000"></div></div></div>`;
   }
   // A clip-path shape (anything but a plain rectangle) ignores border-radius
@@ -1555,7 +1617,7 @@ function renderProps() {
     if (one.kind === 'box' && (doc.target === 'website' || one.tag)) h += selectField('Text role (for search engines & screen readers)', 'tag', one.tag, [['', 'Plain text'], ['h1', 'Heading 1 (page title)'], ['h2', 'Heading 2'], ['h3', 'Heading 3'], ['p', 'Paragraph']]);
     h += `<div class="field"><label>Tooltip (shown on hover, optional)</label><input type="text" data-f="tooltip" value="${esc(one.tooltip || '')}"></div>`;
     if (one.kind === 'image' || one.kind === 'video') h += `<div class="field"><label>Description (alt text, for screen readers)</label><input type="text" data-f="alt" value="${esc(one.alt || '')}" placeholder="What the ${one.kind} shows"></div>`;
-    else if (one.kind === 'button' || one.kind === 'shape') h += `<div class="field"><label>Accessible label (optional - for icon-only pieces)</label><input type="text" data-f="ariaLabel" value="${esc(one.ariaLabel || '')}"></div>`;
+    else if (one.kind === 'button' || one.kind === 'shape' || one.kind === 'icon') h += `<div class="field"><label>Accessible label (optional - for icon-only pieces)</label><input type="text" data-f="ariaLabel" value="${esc(one.ariaLabel || '')}"></div>`;
     h += gClose;
   }
   h += `<div class="field"><label><input type="checkbox" data-fchk="locked" ${els.every((e) => e.locked) ? 'checked' : ''} style="width:auto;vertical-align:middle;margin-right:6px">Locked (can't be dragged or picked on the stage)</label></div>`;
@@ -1680,6 +1742,10 @@ function wireProps(els, one) {
   box.querySelectorAll('[data-anchor]').forEach((b) => b.addEventListener('click', () => {
     for (const e of els) { if (b.dataset.anchor === 'tl') delete e.anchor; else e.anchor = b.dataset.anchor; }
     renderProps(); renderStage(); commit(); persist();
+  }));
+  box.querySelectorAll('[data-seticon]').forEach((b) => b.addEventListener('click', () => {
+    if (!one) return; one.icon = b.dataset.seticon;
+    renderProps(); renderStage(); renderLayers(); commit(); persist();
   }));
   box.querySelectorAll('[data-f8]').forEach((inp) => {
     inp.addEventListener('change', () => {
@@ -2265,6 +2331,10 @@ function genVoltLines() {
         const tag = el.kind === 'box' && HEADING_TAGS.has(el.tag) ? el.tag : 'div';
         lines.push(`# (() => { const v = document.createElement('${tag}'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
+      else if (el.kind === 'icon') {
+        const extra = 'display:flex;align-items:center;justify-content:center;box-sizing:border-box;';
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style + extra)}; v.innerHTML = ${jstr(iconSvgMarkup(el.icon))};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
       else if (el.kind === 'prompt') {
         const name = el.name || ('Prompt ' + el.id);
         const extra = 'align-items:center;justify-content:center;gap:8px;' + (el.startHidden ? 'display:none;' : '');
@@ -2425,6 +2495,7 @@ const INSERT_REGISTRY = [
   { id: 'button', label: 'Button', icon: '▣', category: 'Basic', hint: 'Runs a script or link', run: () => addButton() },
   { id: 'shape', label: 'Shape', icon: '◆', category: 'Basic', hint: 'Circle, star, etc.', run: () => addShape() },
   { id: 'arrangement', label: 'Arrangement', icon: '▦', category: 'Layout', hint: 'Container that rows/columns its contents', run: () => addArrangement() },
+  { id: 'icon', label: 'Icon', icon: '◎', category: 'Basic', hint: 'Pick from a built-in icon set', run: () => addIcon() },
   { id: 'image', label: 'Image', icon: '▧', category: 'Media', hint: 'Import a picture', run: () => pickImageAndAdd() },
   { id: 'video', label: 'Video', icon: '▶', category: 'Media', hint: 'Import a video clip', run: () => pickVideoAndAdd() },
   { id: 'prompt', label: 'Prompt', icon: '⌨', category: 'Game', gameOnly: true, hint: 'Key + label, e.g. "E: Open"', run: () => addPrompt() },
