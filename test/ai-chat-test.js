@@ -5,6 +5,9 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { compile } = require('../compiler/volt');
 const assistant = require('../ai/assistant.js');
 
@@ -73,6 +76,66 @@ test('a program shaped by the v2 grammar (with the optional button slot used) ac
   const { code } = compile(program, { fileName: 'ai-chat-gen.volt' });
   assert.ok(code.length > 0, 'expected the v2-shaped program to compile to non-empty output');
   assert.ok(code.includes('__title("Ember and Oak")'));
+});
+
+test('paletteHintFor matches a coffee shop to a warm oat/brown palette, and falls back to a subject-drawn direction otherwise', () => {
+  assert.match(assistant.paletteHintFor('a cozy coffee shop'), /oat|espresso|caramel|brown/i);
+  assert.match(assistant.paletteHintFor('a neighborhood cafe'), /oat|espresso|caramel|brown/i);
+  assert.ok(!/drawn from it/i.test(assistant.paletteHintFor('a coffee shop')), 'a matched hint should give a concrete direction, not fall through to the generic one');
+  assert.match(assistant.paletteHintFor('a dog grooming service'), /drawn from it/i);
+});
+
+test('pictureRule returns null with no asset files, and otherwise only enumerates the exact files given', () => {
+  assert.strictEqual(assistant.pictureRule([], ''), null);
+  assert.strictEqual(assistant.pictureRule(null, ''), null);
+  const g = assistant.pictureRule(['hero.svg', 'americano.svg'], '');
+  assert.ok(g.includes('"hero.svg"'));
+  assert.ok(g.includes('"americano.svg"'));
+  assert.ok(!g.includes('cappuccino.svg'), 'should never offer a filename it was not given');
+});
+
+test('sanitizeAssetFiles caps the list and drops anything that could break out of the grammar string literal', () => {
+  assert.deepStrictEqual(assistant.sanitizeAssetFiles(null), []);
+  assert.deepStrictEqual(assistant.sanitizeAssetFiles(['a.svg', 'evil".svg', '  b.png  ']), ['a.svg', 'b.png']);
+  const many = Array.from({ length: 20 }, (_, i) => `f${i}.svg`);
+  assert.strictEqual(assistant.sanitizeAssetFiles(many).length, 12);
+});
+
+test('buildGrammarV2 with asset files adds an optional picture slot without disturbing the no-asset shape', () => {
+  const withoutAssets = assistant.buildGrammarV2([]);
+  assert.ok(!withoutAssets.includes('picture'), 'no picture rule should appear when there are no assets');
+  const withAssets = assistant.buildGrammarV2(['hero.svg']);
+  assert.ok(withAssets.includes('picture'));
+  assert.ok(withAssets.includes('"hero.svg"'));
+  assert.ok(!/root\s*::=.*[a-zA-Z_]\*/.test(withAssets), 'still no open "*" loop in root');
+});
+
+test('a program with a real picture line (as the widened v2 grammar can now produce) compiles', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'volt-ai-chat-'));
+  fs.writeFileSync(path.join(dir, 'hero.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const program = [
+    '#html',
+    'background.color = "wheat"',
+    'text.color = "chocolate"',
+    'title "Ember and Oak"',
+    'picture "hero.svg", "A steaming mug of coffee"',
+    'print "A cozy neighborhood coffee shop."',
+    'heading "What we serve"',
+    'print "Hand-pulled espresso and fresh pastries."',
+    'print "Warm seating for working or catching up."',
+    '',
+  ].join('\n');
+  const { code } = compile(program, { fileName: 'ai-chat-gen.volt', baseDir: dir });
+  assert.ok(code.length > 0);
+});
+
+test('buildMultiPageGrammar with asset files adds an optional picture slot to the Home page only', () => {
+  const withoutAssets = assistant.buildMultiPageGrammar([]);
+  assert.ok(!withoutAssets.includes('picture'));
+  const withAssets = assistant.buildMultiPageGrammar(['hero.svg']);
+  assert.ok(withAssets.includes('picture'));
+  assert.ok(withAssets.includes('"hero.svg"'));
+  assert.ok(!/root\s*::=.*[a-zA-Z_]\*/.test(withAssets), 'still no open "*" loop in root');
 });
 
 test('buildGroundingBlock folds retrieved examples and the open file into the prompt, staying inert when there are none', () => {

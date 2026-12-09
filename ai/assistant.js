@@ -41,6 +41,28 @@ const VALID_COLORS = [
   'forestgreen', 'darkgreen', 'darkslategray', 'ivory', 'linen', 'wheat',
 ];
 
+// "tell it to use coffeeshop color schemes like warm oat and dark and
+// light browns" - "Pick warm, fitting colors" alone wasn't specific enough
+// (seen live: the model fell back to generic neutrals like #f5f5dc/#333333
+// instead of anything that actually reads as a coffee shop). This gives a
+// concrete, real-world palette per business type, in the same spirit as
+// Ethan's standing preference to draw a palette from the subject itself
+// rather than a generic default. Order matters: first match wins, and an
+// unmatched description still gets a direction (subject-drawn, not generic)
+// rather than silently falling back to "pick something warm".
+const PALETTE_HINTS = [
+  { test: /\b(coffee|cafe|café|espresso|latte|cappuccino|barista|roaster(?:y)?)\b/, hint: 'Coffee-shop colors: a warm oat/cream background, dark espresso-brown text, and a lighter caramel or light-brown accent for buttons - not generic blues or purples.' },
+  { test: /\b(bakery|bread|pastry|patisserie)\b/, hint: 'Bakery colors: a warm cream or flour-white background, deep chocolate-brown text, and a soft terracotta or honey accent.' },
+  { test: /\b(florist|flower|bouquet|plant shop|nursery)\b/, hint: 'Florist colors: a soft off-white background, deep forest-green text, and a warm petal-pink or coral accent.' },
+  { test: /\b(bar|pub|cocktail|brewery|beer)\b/, hint: 'Bar colors: a dark charcoal or near-black background, warm cream text, and a brass or amber accent.' },
+];
+
+function paletteHintFor(description) {
+  const d = String(description || '').toLowerCase();
+  const hit = PALETTE_HINTS.find((p) => p.test.test(d));
+  return hit ? hit.hint : 'Pick colors that visually suggest the real business described, drawn from it - never a generic default palette.';
+}
+
 function getModelDir(userDataPath) {
   return path.join(userDataPath, 'ai-model');
 }
@@ -66,7 +88,10 @@ function buildGrammar() {
   ].join('\n');
 }
 
-function buildSystemPrompt() {
+function buildSystemPrompt(assetFiles) {
+  const pictureNote = assetFiles && assetFiles.length
+    ? ` This project already has real picture files you can use: ${assetFiles.map((f) => `"${f}"`).join(', ')}. If one actually fits the business, add one line right after "title": picture "<filename>", "<short alt text>" - use a filename exactly as given, never invent one, and skip this line entirely if none of them fit.`
+    : '';
   return `You write Volt code for the #html target (a simple website language). Real syntax:
 
 #html
@@ -78,13 +103,13 @@ button "Click me" {
   print "Clicked!"
 }
 
-Rules: "title" sets the big page heading. It MUST be exactly the business's name, taken word-for-word from the request - never a generic word like "class" or "title". "heading" is a smaller section heading. "print" adds a line of text. "background.color"/"text.color" set page colors (hex or a plain color word). Write short, real, on-topic content - never placeholder text.`;
+Rules: "title" sets the big page heading. It MUST be exactly the business's name, taken word-for-word from the request - never a generic word like "class" or "title". "heading" is a smaller section heading. "print" adds a line of text. "background.color"/"text.color" set page colors (hex or a plain color word). Write short, real, on-topic content - never placeholder text.${pictureNote}`;
 }
 
 function buildUserPrompt({ name, description }) {
   const n = String(name || '').trim().slice(0, 60) || 'My Site';
   const d = String(description || '').trim().slice(0, 300) || 'a small business';
-  return `Make a one-page website for "${n}", ${d}. Pick warm, fitting colors. Include a welcome message, a short about line, a heading for a second section, and two items under it.`;
+  return `Make a one-page website for "${n}", ${d}. ${paletteHintFor(d)} Include a welcome message, a short about line, a heading for a second section, and two items under it.`;
 }
 
 function injectKnownValues(voltSource, { name }) {
@@ -119,20 +144,43 @@ const PROJECT_EXCERPT_MAX_CHARS = 900;
 const RAG_SNIPPETS_PER_TURN = 2;
 const HISTORY_TURNS_KEPT = 4; // user+assistant pairs
 
-function buildGrammarV2() {
+// "allow it to use my assets" - when the project already has real picture
+// files sitting next to the .volt file, this lets the model place ONE of
+// them with a real 'picture "file.svg", "alt text"' line, rather than
+// describing a shop with no pictures at all or (if it could write anything)
+// inventing a filename that doesn't exist. Grammar-constrained decoding
+// does the safety work here, the same way VALID_COLORS does for colors:
+// "filename" is an exact enumeration of the real files handed in, so the
+// model can physically only ever pick a name that's actually there - there
+// is nothing left for the compiler's "can't find the picture" error to
+// catch later. `indent` matches whatever the surrounding template uses
+// (none at the top level, two spaces inside a page { ... } block).
+function pictureRule(assetFiles, indent) {
+  if (!assetFiles || !assetFiles.length) return null;
+  const fileAlt = assetFiles.map((f) => `"${String(f).replace(/"/g, '')}"`).join(' | ');
+  return [
+    `pic        ::= "${indent || ''}picture \\"" filename "\\", " shorttext "\\n"`,
+    `filename   ::= ${fileAlt}`,
+  ].join('\n');
+}
+
+function buildGrammarV2(assetFiles) {
   // Same core template as buildGrammar(), plus one optional, fixed-shape
   // slot (a button with a single canned print in its body). Still zero
   // open loops - "cta" either appears once or not at all, so there's
   // nothing for grammar-constrained decoding to repeat into a collapse.
   const colorAlt = VALID_COLORS.map((c) => `"${c}"`).join('|');
-  return [
-    'root       ::= "#html\\n" "background.color = " color "\\n" "text.color = " color "\\n" "title " shorttext "\\n" "print " medtext "\\n" "heading " shorttext "\\n" item item cta?',
+  const pic = pictureRule(assetFiles, '');
+  const rules = [
+    `root       ::= "#html\\n" "background.color = " color "\\n" "text.color = " color "\\n" "title " shorttext "\\n" ${pic ? 'pic? ' : ''}"print " medtext "\\n" "heading " shorttext "\\n" item item cta?`,
     'item       ::= "print " medtext "\\n"',
     'cta        ::= "button " shorttext " {\\n  print " medtext "\\n}\\n"',
     `color      ::= "\\"" ("#" [0-9a-fA-F]{3,6} | (${colorAlt})) "\\""`,
     "shorttext  ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,40} \"\\\"\"",
     "medtext    ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,140} \"\\\"\"",
-  ].join('\n');
+  ];
+  if (pic) rules.push(pic);
+  return rules.join('\n');
 }
 
 // A real multi-page Volt site (docs/REFERENCE.md "Websites: pages, menus
@@ -147,20 +195,26 @@ function buildGrammarV2() {
 // exactly what caused the original repetition-collapse bug - so instead
 // of generalizing, this adds one more proven, bounded template alongside
 // the single-page one, rather than trying to make either one looser.
-function buildMultiPageGrammar() {
+function buildMultiPageGrammar(assetFiles) {
   const colorAlt = VALID_COLORS.map((c) => `"${c}"`).join('|');
-  return [
+  const pic = pictureRule(assetFiles, '  ');
+  const rules = [
     'root       ::= "#html\\n" "theme " color ", " color ", " color "\\n" "title " shorttext "\\n" "menu \\"Home\\", \\"Menu\\", \\"Checkout\\"\\n\\n" homePage "\\n" menuPage "\\n" checkoutPage',
-    'homePage    ::= "page \\"Home\\" {\\n" "  heading " shorttext "\\n" "  print " medtext "\\n" "  button \\"See the menu\\" {\\n" "    go \\"Menu\\"\\n" "  }\\n" "}\\n"',
+    `homePage    ::= "page \\"Home\\" {\\n" ${pic ? 'pic? ' : ''}"  heading " shorttext "\\n" "  print " medtext "\\n" "  button \\"See the menu\\" {\\n" "    go \\"Menu\\"\\n" "  }\\n" "}\\n"`,
     'menuPage    ::= "page \\"Menu\\" {\\n" "  heading " shorttext "\\n" "  print " medtext "\\n" "  print " medtext "\\n" "  button \\"Order now\\" {\\n" "    go \\"Checkout\\"\\n" "  }\\n" "}\\n"',
     'checkoutPage ::= "page \\"Checkout\\" {\\n" "  heading " shorttext "\\n" "  print " medtext "\\n" "  button \\"Place order\\" {\\n" "    tell " shorttext "\\n" "  }\\n" "}\\n"',
     `color      ::= "\\"" ("#" [0-9a-fA-F]{3,6} | (${colorAlt})) "\\""`,
     "shorttext  ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,40} \"\\\"\"",
     "medtext    ::= \"\\\"\" [A-Za-z0-9 &'.,!?-]{1,140} \"\\\"\"",
-  ].join('\n');
+  ];
+  if (pic) rules.push(pic);
+  return rules.join('\n');
 }
 
-function buildMultiPageSystemPrompt() {
+function buildMultiPageSystemPrompt(assetFiles) {
+  const pictureNote = assetFiles && assetFiles.length
+    ? ` This project already has real picture files you can use: ${assetFiles.map((f) => `"${f}"`).join(', ')}. If one actually fits the business, add one line right after the Home page's "{": picture "<filename>", "<short alt text>" - use a filename exactly as given, never invent one, and skip this line entirely if none of them fit.`
+    : '';
   return `You write Volt code for the #html target - specifically a small multi-page website. Real syntax:
 
 #html
@@ -186,13 +240,13 @@ page "Checkout" {
   button "Place order" { tell "Thanks for your order!" }
 }
 
-Rules: "theme" sets the site's three brand colours (page, text, accent). "title" MUST be exactly the business's name, word-for-word from the request - never a placeholder. "page \\"Name\\" { ... }" is one page; "go \\"Name\\"" inside a button jumps to it. "heading" is a section heading, "print" is a line of text, "tell" is a popup message. Write short, real, on-topic content for a real business - never placeholder text.`;
+Rules: "theme" sets the site's three brand colours (page, text, accent). "title" MUST be exactly the business's name, word-for-word from the request - never a placeholder. "page \\"Name\\" { ... }" is one page; "go \\"Name\\"" inside a button jumps to it. "heading" is a section heading, "print" is a line of text, "tell" is a popup message. Write short, real, on-topic content for a real business - never placeholder text.${pictureNote}`;
 }
 
 function buildMultiPageUserPrompt({ name, description }) {
   const n = String(name || '').trim().slice(0, 60) || 'My Shop';
   const d = String(description || '').trim().slice(0, 300) || 'a small business';
-  return `Make a 3-page website for "${n}", ${d}: a Home page that welcomes visitors, a Menu page describing what's on offer, and a Checkout page that thanks the customer for ordering. Pick warm, fitting brand colours.`;
+  return `Make a 3-page website for "${n}", ${d}: a Home page that welcomes visitors, a Menu page describing what's on offer, and a Checkout page that thanks the customer for ordering. ${paletteHintFor(d)}`;
 }
 
 // --- UI Maker pieces ---------------------------------------------------
@@ -450,13 +504,13 @@ async function chatAnswer(runtime, { history, message, ragExamples, projectExcer
   }
 }
 
-async function generateChatCode(runtime, { name, description, ragExamples }, temperature) {
+async function generateChatCode(runtime, { name, description, ragExamples, assetFiles }, temperature) {
   const threads = Math.max(1, Math.min(4, os.cpus().length));
   const context = await runtime.model.createContext({ threads, contextSize: 4096 });
   try {
     const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
-    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildGrammarV2() });
-    const system = buildSystemPrompt() + buildGroundingBlock(ragExamples, null);
+    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildGrammarV2(assetFiles) });
+    const system = buildSystemPrompt(assetFiles) + buildGroundingBlock(ragExamples, null);
     const raw = await session.prompt(buildUserPrompt({ name, description }), {
       systemPrompt: system,
       maxTokens: 400,
@@ -471,13 +525,13 @@ async function generateChatCode(runtime, { name, description, ragExamples }, tem
 
 // Same shape as generateChatCode, but for the fixed 3-page (Home / Menu /
 // Checkout) template - a bigger document, so a bigger token budget.
-async function generateMultiPageChatCode(runtime, { name, description, ragExamples }, temperature) {
+async function generateMultiPageChatCode(runtime, { name, description, ragExamples, assetFiles }, temperature) {
   const threads = Math.max(1, Math.min(4, os.cpus().length));
   const context = await runtime.model.createContext({ threads, contextSize: 4096 });
   try {
     const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
-    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildMultiPageGrammar() });
-    const system = buildMultiPageSystemPrompt() + buildGroundingBlock(ragExamples, null);
+    const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildMultiPageGrammar(assetFiles) });
+    const system = buildMultiPageSystemPrompt(assetFiles) + buildGroundingBlock(ragExamples, null);
     const raw = await session.prompt(buildMultiPageUserPrompt({ name, description }), {
       systemPrompt: system,
       maxTokens: 650,
@@ -512,13 +566,28 @@ function withPriorContext(history, message) {
   return message;
 }
 
-async function chat({ userDataPath, history, message, projectSource }) {
+// Defensive re-cap/sanitize of whatever the caller hands in as the
+// project's asset files - main.js already only ever lists real files from
+// an already-approved project folder and caps it to 12, but chat() is a
+// library function other callers (tests, a future caller) could hit
+// directly, and a long or malformed list would just bloat the grammar for
+// no benefit.
+function sanitizeAssetFiles(assetFiles) {
+  if (!Array.isArray(assetFiles)) return [];
+  return assetFiles
+    .map((f) => String(f || '').trim())
+    .filter((f) => f && !f.includes('"') && f.length <= 80)
+    .slice(0, 12);
+}
+
+async function chat({ userDataPath, history, message, projectSource, assetFiles }) {
   if (!isModelDownloaded(userDataPath)) {
     throw new Error('The AI assistant has not been downloaded yet.');
   }
   const modelPath = getModelPath(userDataPath);
   const runtime = await getRuntime(modelPath);
   const projectExcerpt = String(projectSource || '').slice(-PROJECT_EXCERPT_MAX_CHARS);
+  const assets = sanitizeAssetFiles(assetFiles);
 
   if (wantsUiPiece(message) || wantsUiPiece(withPriorContext(history, message))) {
     const context = withPriorContext(history, message);
@@ -547,9 +616,9 @@ async function chat({ userDataPath, history, message, projectSource }) {
     const ragExamples = corpus.retrieveExamples(context, RAG_SNIPPETS_PER_TURN);
     const multiPage = wantsMultiPage(context);
     const generate = multiPage ? generateMultiPageChatCode : generateChatCode;
-    const first = await generate(runtime, { name, description: context, ragExamples }, 0.6);
+    const first = await generate(runtime, { name, description: context, ragExamples, assetFiles: assets }, 0.6);
     const code = looksDegenerate(first)
-      ? (await generate(runtime, { name, description: context, ragExamples }, 0.9))
+      ? (await generate(runtime, { name, description: context, ragExamples, assetFiles: assets }, 0.9))
       : first;
     const final = looksDegenerate(code) ? first : code;
     const pageNote = multiPage ? ' (a 3-page site: Home, Menu, Checkout)' : '';
@@ -591,7 +660,7 @@ async function getRuntime(modelPath) {
 // whole-string match, not a substring, so a real sentence that happens to
 // contain one of these words is never flagged.
 const PLACEHOLDER_BODIES = new Set([
-  'title', 'heading', 'print', 'button', 'text', 'label',
+  'title', 'heading', 'print', 'button', 'text', 'label', 'default',
   'about line', 'welcome message', 'placeholder', 'lorem ipsum', 'your text here',
 ]);
 
@@ -760,5 +829,8 @@ module.exports = {
   uiPieceLabelLooksBad,
   deriveFallbackUiText,
   actionImpliesScript,
+  paletteHintFor,
+  pictureRule,
+  sanitizeAssetFiles,
   chat,
 };

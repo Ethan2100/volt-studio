@@ -459,13 +459,38 @@ ipcMain.handle('ai:generate', async (e, { name, description }) => {
     return { ok: false, error: err.message };
   }
 });
-ipcMain.handle('ai:chat', async (e, { history, message, projectSource }) => {
+// "allow it to use my assets" - lets Jolt reference a real picture file
+// already sitting in the project instead of only ever describing a shop
+// with no pictures. Scoped hard, the same way applyAiUiPiece is: only a
+// folder that was already approved through the real file-open flow (never
+// an arbitrary path the renderer could claim), listed non-recursively
+// (pictures resolve against "the same folder as your .volt file" - see
+// the compiler's own error message), and capped so the grammar enumeration
+// this feeds stays small. A folder that was never opened, or isn't a
+// folder, or doesn't exist, just yields no assets rather than failing the
+// whole chat reply.
+const AI_ASSET_EXTENSIONS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp']);
+function listAiAssets(dir) {
+  if (!dir) return [];
+  try {
+    const real = requireProjectRoot(dir);
+    return fs.readdirSync(real)
+      .filter((f) => AI_ASSET_EXTENSIONS.has(path.extname(f).toLowerCase()))
+      .sort()
+      .slice(0, 12);
+  } catch {
+    return [];
+  }
+}
+
+ipcMain.handle('ai:chat', async (e, { history, message, projectSource, assetDir }) => {
   try {
     const result = await aiAssistant.chat({
       userDataPath: app.getPath('userData'),
       history,
       message,
       projectSource,
+      assetFiles: listAiAssets(assetDir),
     });
     return { ok: true, ...result };
   } catch (err) {

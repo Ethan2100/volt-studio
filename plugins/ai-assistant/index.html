@@ -151,11 +151,13 @@ function addUserMessage(text) {
   addMessageEl('user', escapeHtml(text));
 }
 
-// Renders one assistant turn. A 'code' reply gets its own Insert/Cancel
-// controls (full-document replace - Jolt writes whole standalone
-// programs, not snippets - the sandboxed iframe has no native confirm(),
-// hence the inline confirm row instead of a dialog). 'chat' and 'ask'
-// replies are just text and don't touch the editor at all.
+// Renders one assistant turn. A 'code' or 'ui' reply is applied straight
+// to the editor / UI Maker on its own, no confirm click first ("use ui and
+// code editor by its self since i can edit after it" - the undo-friendly
+// nature of both (Ctrl+Z for code, UI Maker's own move/style/remove for a
+// piece) is what makes applying outright reasonable instead of gating it
+// behind a click every time). 'chat' and 'ask' replies are just text and
+// don't touch the editor at all.
 // skipHistory is for the canned opening greeting only - it's UI chrome,
 // not something Jolt actually said, and feeding it back as "history"
 // confused the model in testing (it once described its own greeting as
@@ -165,72 +167,40 @@ function addAssistantMessage(result, skipHistory) {
   let html = escapeHtml(result.text || '');
   if (result.type === 'code' && result.code) {
     html += `<pre>${escapeHtml(result.code)}</pre>`;
-    html += '<div class="actions"><button class="primary" data-act="insert">Insert into my game</button></div>';
+    html += '<div class="actions"><span class="muted">Applying to your current file...</span></div>';
   }
   if (result.type === 'ui' && result.piece) {
-    html += '<div class="actions"><button class="primary" data-act="addUi">Add to my UI</button></div>';
+    html += '<div class="actions"><span class="muted">Adding to your UI...</span></div>';
   }
   const el = addMessageEl('assistant', html);
   if (result.type === 'code' && result.code) {
-    el.querySelector('[data-act="insert"]').addEventListener('click', () => confirmInsert(el, result.code));
+    applyCode(el, result.code);
   }
   if (result.type === 'ui' && result.piece) {
-    el.querySelector('[data-act="addUi"]').addEventListener('click', () => confirmUiPiece(el, result.piece));
+    applyUiPiece(el, result.piece);
   }
 }
 
-function confirmInsert(el, code) {
+function applyCode(el, code) {
   const actions = el.querySelector('.actions');
-  actions.innerHTML = '';
-  const warn = document.createElement('span');
-  warn.className = 'muted';
-  warn.style.cssText = 'display:block;margin-bottom:6px';
-  warn.textContent = 'This replaces everything in the current file - undo (Ctrl+Z) brings it back.';
-  actions.appendChild(warn);
-  const row = document.createElement('div');
-  row.className = 'row';
-  const yes = document.createElement('button'); yes.className = 'primary'; yes.textContent = 'Replace it';
-  const no = document.createElement('button'); no.textContent = 'Cancel';
-  yes.addEventListener('click', () => {
-    toHost('replace', { code });
-    actions.innerHTML = '<span class="muted">Inserted - Ctrl+Z undoes it.</span>';
-  });
-  no.addEventListener('click', () => { actions.innerHTML = ''; });
-  row.appendChild(yes); row.appendChild(no);
-  actions.appendChild(row);
+  toHost('replace', { code });
+  actions.innerHTML = '<span class="muted">Replaced the current file - Ctrl+Z undoes it.</span>';
 }
 
-// Same confirm-before-apply shape as confirmInsert, but for a UI Maker
-// piece: 'safe access' means Jolt never writes the project's game-data
-// file without the user explicitly saying yes here.
-function confirmUiPiece(el, piece) {
+// Same immediate-apply shape as applyCode, but for a UI Maker piece: "safe
+// access" here means Jolt only ever reaches the project's game-data file
+// through this one bounded bridge call (applyAiUiPiece in renderer.js),
+// never raw filesystem access - not that the user has to click to allow it
+// each time.
+async function applyUiPiece(el, piece) {
   const actions = el.querySelector('.actions');
-  actions.innerHTML = '';
-  const warn = document.createElement('span');
-  warn.className = 'muted';
-  warn.style.cssText = 'display:block;margin-bottom:6px';
-  warn.textContent = 'Adds it to the active UI Maker screen - open UI Maker to move, style, or remove it.';
-  actions.appendChild(warn);
-  const row = document.createElement('div');
-  row.className = 'row';
-  const yes = document.createElement('button'); yes.className = 'primary'; yes.textContent = 'Add it';
-  const no = document.createElement('button'); no.textContent = 'Cancel';
-  yes.addEventListener('click', async () => {
-    yes.disabled = true; no.disabled = true;
-    const result = await ask('aiApplyUiPiece', { piece });
-    if (result.ok) {
-      actions.innerHTML = '<span class="muted">Added to UI Maker' + (result.scripted ? ' with a starter script.' : '.') + '</span>';
-    } else {
-      toast(result.error || "Couldn't add that.", true);
-      actions.innerHTML = '';
-      actions.appendChild(warn);
-      actions.appendChild(row);
-      yes.disabled = false; no.disabled = false;
-    }
-  });
-  no.addEventListener('click', () => { actions.innerHTML = ''; });
-  row.appendChild(yes); row.appendChild(no);
-  actions.appendChild(row);
+  const result = await ask('aiApplyUiPiece', { piece });
+  if (result.ok) {
+    actions.innerHTML = '<span class="muted">Added to UI Maker' + (result.scripted ? ' with a starter script.' : '.') + ' Open UI Maker to move, style, or remove it.</span>';
+  } else {
+    toast(result.error || "Couldn't add that.", true);
+    actions.innerHTML = '<span class="muted">Couldn\'t add that to UI Maker.</span>';
+  }
 }
 
 async function send() {

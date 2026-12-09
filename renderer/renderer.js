@@ -1356,7 +1356,10 @@ window.addEventListener('message', (ev) => {
       break;
     case 'aiChat': {
       const projectSource = state.entryDoc?.cm.getValue() || editor.getValue() || '';
-      api.aiChat(Array.isArray(m.history) ? m.history : [], String(m.message || ''), projectSource)
+      // "allow it to use my assets" - the folder pictures actually live in
+      // (same resolution Run/Build already use for 'picture'/'image').
+      const assetDir = state.assetDir || state.projectRoot || null;
+      api.aiChat(Array.isArray(m.history) ? m.history : [], String(m.message || ''), projectSource, assetDir)
         .then((result) => reply({ type: 'aiChatReply', req: m.req, ...result }));
       break;
     }
