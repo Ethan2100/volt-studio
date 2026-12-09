@@ -109,6 +109,11 @@ test('classifyIntent recognizes the plural/checkout phrasing that a real user ac
   assert.strictEqual(assistant.classifyIntent('three web pages for main page the choosing for coffee then check out'), 'code');
 });
 
+test('classifyIntent recognizes a bare "website"/"site" request with no build verb (seen live: "a generic aesthetic coffeeshop order website" fell through to plain chatAnswer(), which has no grammar constraint, and the model hallucinated fake raw HTML instead of real Volt syntax)', () => {
+  assert.strictEqual(assistant.classifyIntent('a generic aesthetic coffeeshop order website'), 'code');
+  assert.strictEqual(assistant.classifyIntent('a cozy site for my bakery'), 'code');
+});
+
 test('buildMultiPageGrammar has no open loop over page blocks (each of the 3 fixed pages is its own named, non-repeating rule)', () => {
   const g = assistant.buildMultiPageGrammar();
   assert.ok(!/root\s*::=.*(homePage|menuPage|checkoutPage)\s*[*+]/.test(g), 'no page rule should be repeated with * or +');

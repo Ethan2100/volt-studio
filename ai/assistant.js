@@ -356,7 +356,15 @@ async function generateUiPiece(runtime, { kind, description }, temperature) {
 // anywhere, so it doesn't need to be syntactically valid Volt).
 function classifyIntent(message) {
   const m = String(message || '').toLowerCase();
-  return /\b(make|build|create|write|generate|insert|put together|code (me|for|up)|a (page|site|website) for|pages? for|checkout|check out)\b/.test(m)
+  // "website"/"site" alone (not just "a site for X") is included because of
+  // a real failure found live: "a generic aesthetic coffeeshop order
+  // website" has no verb this regex originally looked for, so it fell
+  // through to plain chatAnswer() - which has no grammar constraint and
+  // isn't grounded for code at all - and the model happily hallucinated
+  // fake raw HTML/CSS (not even real Volt syntax) instead of refusing or
+  // asking a clarifying question. Wanting "a ... website" is a strong
+  // enough signal on its own to route to the grammar-constrained builder.
+  return /\b(make|build|create|write|generate|insert|put together|code (me|for|up)|a (page|site|website) for|pages? for|checkout|check out|website|site)\b/.test(m)
     ? 'code'
     : 'chat';
 }
