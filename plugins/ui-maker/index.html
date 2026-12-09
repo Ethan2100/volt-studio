@@ -827,6 +827,26 @@ function renderStage() {
       const bw = Math.max(0, Number(el.borderWidth) || 0);
       if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
       d.innerHTML = iconSvgMarkup(el.icon);
+    } else if (el.kind === 'button' && el.faceMode === 'image') {
+      // An "image button": the picture is the whole face (App Inventor's
+      // ImageButton), not a label drawn on top of it - no default button
+      // chrome or background colour, just the picture and its own border/
+      // radius/shadow.
+      d.style.padding = '0'; d.style.overflow = 'hidden';
+      const preview = el.localPreview;
+      if (preview) { d.style.backgroundImage = `url("${preview}")`; d.style.backgroundSize = 'cover'; d.style.backgroundPosition = 'center'; }
+      else { d.style.background = '#2a2f3a'; const p = document.createElement('span'); p.className = 'ph'; p.textContent = el.src ? 'Saved - reopen to preview it again' : '(no image)'; d.appendChild(p); }
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+    } else if (el.kind === 'button' && el.faceMode === 'icon') {
+      d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.boxSizing = 'border-box';
+      if (!holoClass) d.style.background = bgValueFor(el);
+      d.style.color = el.color || '#000';
+      d.style.padding = (el.padding || 0) + 'px';
+      if (!shadowValueFor(el)) d.style.boxShadow = '0 2px 0 rgba(0,0,0,.25)';
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
+      d.innerHTML = iconSvgMarkup(el.icon);
     } else {
       if (!holoClass) d.style.background = bgValueFor(el);
       d.style.color = el.color || '#000';
@@ -1533,6 +1553,23 @@ function renderProps() {
   }
   h += gClose;
   if (one && one.kind === 'button') {
+    // Face: the normal text label, an icon from the same built-in library
+    // the Icon piece uses, or an "image button" (App Inventor's
+    // ImageButton) whose picture IS the whole clickable face.
+    const faceMode = one.faceMode || '';
+    h += `<div class="field"><label>Button face</label><select data-f2="faceMode">
+      <option value=""${faceMode === '' ? ' selected' : ''}>Text label (default)</option>
+      <option value="icon"${faceMode === 'icon' ? ' selected' : ''}>Icon only</option>
+      <option value="image"${faceMode === 'image' ? ' selected' : ''}>Image (picture is the whole button)</option>
+    </select></div>`;
+    if (faceMode === 'icon') {
+      const cur = ICON_LIBRARY[one.icon] ? one.icon : 'star';
+      h += `<div class="field"><label>Icon</label><div class="iconGrid">${Object.keys(ICON_LIBRARY).map((k) => `<button type="button" data-seticon="${k}" class="${cur === k ? 'on' : ''}" title="${esc(ICON_LIBRARY[k].label)}">${iconSvgMarkup(k)}</button>`).join('')}</div></div>`;
+    }
+    if (faceMode === 'image') {
+      const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
+      h += `<div class="field"><label>Image</label><div class="scriptbox">${status}</div><button type="button" data-act="replaceImage">${one.localPreview || one.src ? 'Replace image…' : 'Choose image…'}</button></div>`;
+    }
     const action = one.action || 'script';
     h += `<div class="field"><label>On click</label><select data-f2="action">
       <option value="script"${action === 'script' ? ' selected' : ''}>Run a script</option>
@@ -1789,7 +1826,8 @@ function wireProps(els, one) {
           }
         }
         else if (f === 'targetScreen') one.targetScreen = Number(inp.value);
-        commit(); renderProps(); persist();
+        else if (f === 'faceMode') one.faceMode = inp.value || '';
+        commit(); renderProps(); renderStage(); renderLayers(); persist();
       });
     });
   }
@@ -2393,7 +2431,12 @@ function genVoltLines() {
         // (later properties win in an inline style string).
         const borderReset = (Math.max(0, Number(el.borderWidth) || 0) > 0 ? 'cursor:pointer;' : 'border:0;cursor:pointer;') + (game ? 'pointer-events:auto;' : '');
         const btnId = stateCssFor(el, 'x') ? `v.id = 'ui_el_${el.id}'; ` : '';
-        lines.push(`# (() => { const v = document.createElement('button'); ${btnId}${setClass}v.textContent = ${jstr(el.text || 'Button')}; v.style.cssText = ${jstr(style + borderReset)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} };${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        // An image-button's picture is its whole face (no text, no
+        // background colour showing through it); an icon-button swaps the
+        // label for the same inline-SVG markup the Icon piece uses.
+        const imgFaceExtra = el.faceMode === 'image' ? `padding:0;overflow:hidden;background-image:url(${jstr(el.localPreview || el.src || '')});background-size:cover;background-position:center;` : '';
+        const faceContent = el.faceMode === 'image' ? '' : el.faceMode === 'icon' ? `v.innerHTML = ${jstr(iconSvgMarkup(el.icon))}; ` : `v.textContent = ${jstr(el.text || 'Button')}; `;
+        lines.push(`# (() => { const v = document.createElement('button'); ${btnId}${setClass}${faceContent}v.style.cssText = ${jstr(style + borderReset + imgFaceExtra)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} };${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
     }
   }
