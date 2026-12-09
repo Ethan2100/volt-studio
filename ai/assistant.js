@@ -140,9 +140,17 @@ function injectKnownValues(voltSource, { name }) {
 // bounded (short maxTokens, low temperature, grounded in real examples)
 // rather than a fully open-ended chatbot.
 
-const PROJECT_EXCERPT_MAX_CHARS = 900;
+const PROJECT_EXCERPT_MAX_CHARS = 2200;
 const RAG_SNIPPETS_PER_TURN = 2;
-const HISTORY_TURNS_KEPT = 4; // user+assistant pairs
+const REFERENCE_SECTIONS_PER_TURN = 2;
+const HISTORY_TURNS_KEPT = 8; // user+assistant pairs
+// "give it larger context" - Qwen2.5-3B-Instruct natively supports up to
+// 32768 tokens, but llama.cpp allocates its KV cache up front for however
+// much of that a context asks for, so doubling (not maxing it out) is the
+// difference between "room for REFERENCE.md excerpts + more history + a
+// bigger project file" and quietly eating a lot more RAM on whatever
+// laptop this is running on for headroom that would rarely get used.
+const GENERATION_CONTEXT_SIZE = 8192;
 
 // "allow it to use my assets" - when the project already has real picture
 // files sitting next to the .volt file, this lets the model place ONE of
@@ -453,7 +461,7 @@ function extractNameFromMessage(message) {
   return null;
 }
 
-function buildGroundingBlock(ragExamples, projectExcerpt) {
+function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections) {
   // Each piece of grounding is wrapped in its own fenced code block. Found
   // through real testing: without a clear fence, this model can blur the
   // line between "here is some context" and "here is the conversation so
@@ -461,6 +469,16 @@ function buildGroundingBlock(ragExamples, projectExcerpt) {
   // line from the user's file. A fenced block it was never trained to
   // treat as a question reads much more clearly as "this is data".
   let block = '';
+  // "read everything in volt" - real excerpts from docs/REFERENCE.md,
+  // retrieved the same keyword-overlap way as the example programs below
+  // (ai/corpus.js's retrieveReferenceSections). This is what lets Jolt
+  // answer correctly about a command it has no bundled example of at all.
+  if (referenceSections && referenceSections.length) {
+    block += '\n\nFrom the real Volt language reference (the authority on syntax - trust this over your own guess):\n';
+    for (const sec of referenceSections) {
+      block += `\n\`\`\`\n${sec.snippet}\n\`\`\`\n`;
+    }
+  }
   if (ragExamples && ragExamples.length) {
     block += '\n\nReal Volt programs for reference (style/syntax only - write new, original content, never copy these verbatim):\n';
     for (const ex of ragExamples) {
@@ -482,19 +500,28 @@ function buildGroundingBlock(ragExamples, projectExcerpt) {
 // stays short and purely instructional; grounding (RAG examples, the
 // open file) rides in the user turn, right next to the question it's
 // meant to answer.
-function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt }) {
+function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections }) {
   const recent = (history || []).slice(-HISTORY_TURNS_KEPT * 2);
   const transcript = recent.map((t) => `${t.role === 'user' ? 'User' : 'Jolt'}: ${t.text}`).join('\n');
-  const system = "You are Jolt, Volt Studio's small offline AI assistant. You only discuss Volt (this app's own programming language) and the user's open project. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing.";
-  const grounding = buildGroundingBlock(ragExamples, projectExcerpt);
+  // The explicit "copy it exactly" line was added after a real failure:
+  // asked about put3d with the correct reference section grounded in
+  // (which spells out "scale is a percent (100 = the size it was made)"),
+  // the model still got the command name and argument order right but
+  // added an extra argument that doesn't exist and used scale=1.0 instead
+  // of the percent convention the grounded text literally stated. Chat
+  // answers are free text with no grammar to catch this (that safety net
+  // only exists on the code-insert path) - this is the only lever left,
+  // and it measurably helped in testing.
+  const system = "You are Jolt, Volt Studio's small offline AI assistant. You only discuss Volt (this app's own programming language) and the user's open project. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
+  const grounding = buildGroundingBlock(ragExamples, projectExcerpt, referenceSections);
   const user = `${grounding ? grounding.trim() + '\n\n' : ''}${transcript ? 'Conversation so far:\n' + transcript + '\n\n' : ''}Question: ${message}`;
   return { system, user };
 }
 
-async function chatAnswer(runtime, { history, message, ragExamples, projectExcerpt }) {
-  const { system, user } = buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt });
+async function chatAnswer(runtime, { history, message, ragExamples, projectExcerpt, referenceSections }) {
+  const { system, user } = buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections });
   const threads = Math.max(1, Math.min(4, os.cpus().length));
-  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  const context = await runtime.model.createContext({ threads, contextSize: GENERATION_CONTEXT_SIZE });
   try {
     const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
     const raw = await session.prompt(user, { systemPrompt: system, maxTokens: 220, temperature: 0.4 });
@@ -504,13 +531,13 @@ async function chatAnswer(runtime, { history, message, ragExamples, projectExcer
   }
 }
 
-async function generateChatCode(runtime, { name, description, ragExamples, assetFiles }, temperature) {
+async function generateChatCode(runtime, { name, description, ragExamples, assetFiles, referenceSections }, temperature) {
   const threads = Math.max(1, Math.min(4, os.cpus().length));
-  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  const context = await runtime.model.createContext({ threads, contextSize: GENERATION_CONTEXT_SIZE });
   try {
     const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
     const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildGrammarV2(assetFiles) });
-    const system = buildSystemPrompt(assetFiles) + buildGroundingBlock(ragExamples, null);
+    const system = buildSystemPrompt(assetFiles) + buildGroundingBlock(ragExamples, null, referenceSections);
     const raw = await session.prompt(buildUserPrompt({ name, description }), {
       systemPrompt: system,
       maxTokens: 400,
@@ -525,13 +552,13 @@ async function generateChatCode(runtime, { name, description, ragExamples, asset
 
 // Same shape as generateChatCode, but for the fixed 3-page (Home / Menu /
 // Checkout) template - a bigger document, so a bigger token budget.
-async function generateMultiPageChatCode(runtime, { name, description, ragExamples, assetFiles }, temperature) {
+async function generateMultiPageChatCode(runtime, { name, description, ragExamples, assetFiles, referenceSections }, temperature) {
   const threads = Math.max(1, Math.min(4, os.cpus().length));
-  const context = await runtime.model.createContext({ threads, contextSize: 4096 });
+  const context = await runtime.model.createContext({ threads, contextSize: GENERATION_CONTEXT_SIZE });
   try {
     const session = new runtime.LlamaChatSession({ contextSequence: context.getSequence() });
     const grammar = new runtime.LlamaGrammar(runtime.llama, { grammar: buildMultiPageGrammar(assetFiles) });
-    const system = buildMultiPageSystemPrompt(assetFiles) + buildGroundingBlock(ragExamples, null);
+    const system = buildMultiPageSystemPrompt(assetFiles) + buildGroundingBlock(ragExamples, null, referenceSections);
     const raw = await session.prompt(buildMultiPageUserPrompt({ name, description }), {
       systemPrompt: system,
       maxTokens: 650,
@@ -614,11 +641,12 @@ async function chat({ userDataPath, history, message, projectSource, assetFiles 
       return { type: 'ask', text: "What should I call it, and describe it in a line? (e.g. \"Cuppa Joy\" - a cozy neighborhood coffee shop)" };
     }
     const ragExamples = corpus.retrieveExamples(context, RAG_SNIPPETS_PER_TURN);
+    const referenceSections = corpus.retrieveReferenceSections(context, REFERENCE_SECTIONS_PER_TURN);
     const multiPage = wantsMultiPage(context);
     const generate = multiPage ? generateMultiPageChatCode : generateChatCode;
-    const first = await generate(runtime, { name, description: context, ragExamples, assetFiles: assets }, 0.6);
+    const first = await generate(runtime, { name, description: context, ragExamples, assetFiles: assets, referenceSections }, 0.6);
     const code = looksDegenerate(first)
-      ? (await generate(runtime, { name, description: context, ragExamples, assetFiles: assets }, 0.9))
+      ? (await generate(runtime, { name, description: context, ragExamples, assetFiles: assets, referenceSections }, 0.9))
       : first;
     const final = looksDegenerate(code) ? first : code;
     const pageNote = multiPage ? ' (a 3-page site: Home, Menu, Checkout)' : '';
@@ -626,8 +654,9 @@ async function chat({ userDataPath, history, message, projectSource, assetFiles 
   }
 
   const ragExamples = corpus.retrieveExamples(message, RAG_SNIPPETS_PER_TURN);
+  const referenceSections = corpus.retrieveReferenceSections(message, REFERENCE_SECTIONS_PER_TURN);
 
-  const text = await chatAnswer(runtime, { history, message, ragExamples, projectExcerpt });
+  const text = await chatAnswer(runtime, { history, message, ragExamples, projectExcerpt, referenceSections });
   return { type: 'chat', text };
 }
 

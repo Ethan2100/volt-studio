@@ -148,6 +148,10 @@ test('buildGroundingBlock folds retrieved examples and the open file into the pr
   assert.ok(withExamples.includes('count = count + 1'));
   const withProject = assistant.buildGroundingBlock([], '#html\ntitle "My Game"');
   assert.ok(withProject.includes('title "My Game"'));
+  assert.strictEqual(assistant.buildGroundingBlock([], null, []), '');
+  const withReference = assistant.buildGroundingBlock([], null, [{ title: 'Pages', snippet: '### Pages\n\n`page "Order" { ... }`' }]);
+  assert.ok(withReference.includes('Volt language reference'));
+  assert.ok(withReference.includes('page "Order" { ... }'));
 });
 
 test('buildChatAnswerPrompt puts grounding (RAG + open file) in the user turn, not the system prompt - verified live that this model ignores the same text in system', () => {

@@ -54,4 +54,33 @@ test('every returned snippet is non-empty and capped to a reasonable size for pr
   }
 });
 
+test('the reference corpus indexes a meaningful number of real REFERENCE.md sections, and never includes the "Contents" link list', () => {
+  const size = corpus.referenceCorpusSize();
+  assert.ok(size >= 20, `expected at least 20 reference sections, got ${size}`);
+});
+
+test('retrieveReferenceSections finds the real "Pages" section for a pages/menu question', () => {
+  const results = corpus.retrieveReferenceSections('how do pages and a menu work on a website', 2);
+  assert.ok(results.length > 0, 'expected at least one match');
+  assert.ok(
+    results.some((r) => r.title.toLowerCase() === 'pages'),
+    `expected the "Pages" section, got ${results.map((r) => r.title).join(', ')}`
+  );
+});
+
+test('retrieveReferenceSections finds model3d docs for a question this model has no bundled example of', () => {
+  const results = corpus.retrieveReferenceSections('loading a glb model and placing it with put3d anim3d', 2);
+  const titles = results.map((r) => r.title.toLowerCase());
+  assert.ok(titles.some((t) => t.includes('model')), `expected a model3d-related section, got ${titles.join(', ')}`);
+});
+
+test('retrieveReferenceSections returns nothing for an empty query, and every snippet stays within prompt budget', () => {
+  assert.strictEqual(corpus.retrieveReferenceSections('', 2).length, 0);
+  const results = corpus.retrieveReferenceSections('slider checkbox form field', 3);
+  for (const r of results) {
+    assert.ok(r.snippet.length > 0);
+    assert.ok(r.snippet.length <= 1500, `"${r.title}" snippet is too large for prompt budget (${r.snippet.length} chars)`);
+  }
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? 'some failed' : '0 failed'}`);

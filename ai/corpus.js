@@ -121,4 +121,87 @@ function corpusSize() {
   return getCorpus().length;
 }
 
-module.exports = { retrieveExamples, corpusSize, tokenize };
+// "didnt we say it should read everything in volt" - up to now Jolt's only
+// knowledge of Volt syntax came from real example .volt programs (above)
+// and whatever a hand-written system prompt happened to say. docs/
+// REFERENCE.md is the actual full language reference, but at ~85KB it's
+// far too big to hand the model whole alongside everything else sharing
+// the context window - so this indexes it the same way as the example
+// corpus: split into its own `##`/`###` sections, each scored by keyword
+// overlap with the question, only the best few sections ever make it into
+// a prompt.
+const REFERENCE_PATH = path.join(ROOT, 'docs', 'REFERENCE.md');
+const REFERENCE_SNIPPET_MAX_CHARS = 1400;
+let referenceCache = null;
+
+function splitReferenceSections(content) {
+  // Split right before any "##" or "###" heading line, keeping the
+  // heading itself with the section it introduces. The "# Volt Reference"
+  // title and "## Contents" (a table of links, no real content to match
+  // against) are dropped - neither is useful as a retrieved snippet.
+  const lines = content.split('\n');
+  const sections = [];
+  let current = null;
+  for (const line of lines) {
+    if (/^##{1,2}\s+/.test(line)) {
+      if (current) sections.push(current);
+      current = { title: line.replace(/^##{1,2}\s+/, '').trim(), lines: [line] };
+    } else if (current) {
+      current.lines.push(line);
+    }
+  }
+  if (current) sections.push(current);
+  return sections
+    .filter((s) => s.title.toLowerCase() !== 'contents')
+    .map((s) => s.lines.join('\n').trim());
+}
+
+function getReferenceCorpus() {
+  if (referenceCache) return referenceCache;
+  let content = '';
+  try {
+    content = fs.readFileSync(REFERENCE_PATH, 'utf8');
+  } catch {
+    content = '';
+  }
+  referenceCache = splitReferenceSections(content).map((section) => {
+    const firstLine = section.split('\n', 1)[0] || '';
+    const titleTokens = tokenize(firstLine);
+    const bodyTokens = tokenize(section);
+    return {
+      title: firstLine.replace(/^##{1,2}\s+/, '').trim(),
+      tokens: new Set([...titleTokens, ...titleTokens, ...bodyTokens]), // title weighted 2x, same scheme as the example corpus
+      snippet: section.length > REFERENCE_SNIPPET_MAX_CHARS
+        ? section.slice(0, REFERENCE_SNIPPET_MAX_CHARS) + '\n...(truncated)'
+        : section,
+    };
+  });
+  return referenceCache;
+}
+
+// Same keyword-overlap retrieval as retrieveExamples, over REFERENCE.md's
+// own sections instead of example programs - so a question about syntax
+// this model was never specifically shown an example of ("how do I use
+// slider", "what's model3d for") still gets grounded in the real docs
+// instead of the model guessing.
+function retrieveReferenceSections(query, k = 2) {
+  const qTokens = new Set(tokenize(query));
+  if (qTokens.size === 0) return [];
+  const scored = getReferenceCorpus()
+    .map((entry) => {
+      let score = 0;
+      for (const t of qTokens) {
+        if (entry.tokens.has(t)) score += 1;
+      }
+      return { entry, score };
+    })
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return scored.slice(0, k).map((s) => ({ title: s.entry.title, snippet: s.entry.snippet, score: s.score }));
+}
+
+function referenceCorpusSize() {
+  return getReferenceCorpus().length;
+}
+
+module.exports = { retrieveExamples, corpusSize, tokenize, retrieveReferenceSections, referenceCorpusSize };
