@@ -41,13 +41,42 @@ pre{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-s
 .msg .actions button{padding:5px 10px;font-size:12px}
 #inputBar{flex:none;padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:8px}
 #chatInput{flex:1;resize:none}
+header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#btnSettings{flex:none;padding:5px 9px;font-size:11px}
+#settingsCard{display:none;margin:0 16px 12px;flex:none}
+#settingsCard .row{align-items:center;margin-top:8px}
+#settingsCard .row:first-child{margin-top:0}
+#settingsCard input[type=checkbox]{width:auto}
+.photoGrid{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.photoGrid .ph{width:92px}
+.photoGrid img{width:92px;height:68px;object-fit:cover;border-radius:var(--radius-sm);border:1px solid var(--line);cursor:pointer;display:block}
+.photoGrid img:hover{border-color:var(--line2)}
+.photoGrid .by{font-size:10px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
 <header>
-  <h1>Jolt</h1>
-  <p>Volt Studio's offline AI assistant - ask about Volt, or ask it to build something. Grounded in Volt's own example programs and your open file. Runs entirely on this computer.</p>
+  <div>
+    <h1>Jolt</h1>
+    <p>Volt Studio's offline AI assistant - ask about Volt, or ask it to build something. Grounded in Volt's own example programs and your open file. Can also search the web and Pixabay when you turn that on. Runs on this computer; a search or photo lookup is the only time it reaches the internet.</p>
+  </div>
+  <button id="btnSettings" title="Search &amp; Pixabay settings">Settings</button>
 </header>
+
+<div id="settingsCard" class="card">
+  <div class="row">
+    <input type="checkbox" id="webSearchToggle">
+    <label for="webSearchToggle" style="margin:0;text-transform:none;letter-spacing:0;font-size:12px;color:var(--text)">Let Jolt search the web to answer general questions</label>
+  </div>
+  <div class="row" style="flex-direction:column;align-items:stretch">
+    <label for="pixabayKeyInput">Pixabay API key (for stock photos)</label>
+    <input type="password" id="pixabayKeyInput" placeholder="Paste your Pixabay API key">
+    <div class="muted" style="margin-top:4px">Free at pixabay.com/api/docs/. Stored only in this app's local settings, never sent anywhere but Pixabay.</div>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="btnSaveSettings">Save</button>
+  </div>
+</div>
 
 <div id="downloadCard" class="card" style="display:none;margin:16px">
   <div class="muted" style="margin-bottom:8px">Jolt's model (about 2GB) hasn't been downloaded yet. This happens once - after that, every conversation runs offline on this computer.</div>
@@ -111,6 +140,23 @@ async function checkStatus() {
     $('chatCard').style.display = 'none';
   }
 }
+
+$('btnSettings').addEventListener('click', async () => {
+  const card = $('settingsCard');
+  if (card.style.display === 'block') { card.style.display = 'none'; return; }
+  const s = await ask('aiGetSettings');
+  $('webSearchToggle').checked = s.joltWebSearchEnabled !== false;
+  $('pixabayKeyInput').value = s.pixabayApiKey || '';
+  card.style.display = 'block';
+});
+$('btnSaveSettings').addEventListener('click', async () => {
+  const result = await ask('aiSetSettings', {
+    joltWebSearchEnabled: $('webSearchToggle').checked,
+    pixabayApiKey: $('pixabayKeyInput').value.trim(),
+  });
+  if (result.ok) { toast('Saved.'); $('settingsCard').style.display = 'none'; }
+  else toast(result.error || "Couldn't save settings.", true);
+});
 
 $('btnDownload').addEventListener('click', async () => {
   $('btnDownload').disabled = true;
@@ -178,6 +224,63 @@ function addAssistantMessage(result, skipHistory) {
   }
   if (result.type === 'ui' && result.piece) {
     applyUiPiece(el, result.piece);
+  }
+  if (result.type === 'photoSearch' && result.query) {
+    runPhotoSearch(el, result.query);
+  }
+}
+
+// "give it access to pixabay" - search runs as soon as the reply arrives
+// (no extra click, same "auto-apply" spirit as code/UI pieces); saving a
+// particular photo into the project still needs the user to pick it, since
+// that's the one step Jolt can't guess for them.
+async function runPhotoSearch(el, query) {
+  const wrap = document.createElement('div');
+  wrap.className = 'muted';
+  wrap.textContent = 'Searching Pixabay...';
+  el.appendChild(wrap);
+  const result = await ask('aiPixabaySearch', { query });
+  if (!result.ok) {
+    wrap.textContent = result.error && /api key/i.test(result.error)
+      ? 'No Pixabay API key is set yet - click Settings above to add one.'
+      : (result.error || "Couldn't search Pixabay.");
+    return;
+  }
+  const hits = result.hits || [];
+  if (!hits.length) { wrap.textContent = `No Pixabay photos found for "${query}".`; return; }
+  wrap.remove();
+  const grid = document.createElement('div');
+  grid.className = 'photoGrid';
+  for (const photo of hits) {
+    const cell = document.createElement('div');
+    cell.className = 'ph';
+    const img = document.createElement('img');
+    img.src = photo.previewURL;
+    img.title = 'Click to save into Assets/';
+    img.addEventListener('click', () => savePhoto(cell, photo));
+    const by = document.createElement('div');
+    by.className = 'by';
+    by.textContent = `by ${photo.user} on Pixabay`;
+    cell.appendChild(img);
+    cell.appendChild(by);
+    grid.appendChild(cell);
+  }
+  el.appendChild(grid);
+}
+
+async function savePhoto(cell, photo) {
+  cell.style.opacity = '0.5';
+  const result = await ask('aiPixabaySave', { photo });
+  if (result.ok) {
+    cell.style.opacity = '1';
+    const note = document.createElement('div');
+    note.className = 'by';
+    note.textContent = `Saved as ${result.file}`;
+    cell.appendChild(note);
+    toast(`Saved to ${result.file} - tell Jolt to use it, e.g. "add a picture of it using ${result.file}".`);
+  } else {
+    cell.style.opacity = '1';
+    toast(result.error || "Couldn't save that photo.", true);
   }
 }
 

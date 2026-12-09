@@ -304,4 +304,39 @@ test('deriveFallbackUiText pulls a real label straight out of the request when t
   assert.strictEqual(generic.label, 'Button');
 });
 
+// --- Web search + Pixabay photo search ----------------------------------
+
+test('wantsPhotoSearch requires both a search verb and an image noun - a bare question about photos is not a search request', () => {
+  assert.strictEqual(assistant.wantsPhotoSearch('find me a photo of a latte'), true);
+  assert.strictEqual(assistant.wantsPhotoSearch('search for a picture of a coffee shop'), true);
+  assert.strictEqual(assistant.wantsPhotoSearch('get me an image of espresso beans'), true);
+  assert.strictEqual(assistant.wantsPhotoSearch('what is a photo?'), false, 'no search verb');
+  assert.strictEqual(assistant.wantsPhotoSearch('find the Checkout page'), false, 'no image noun');
+});
+
+test('extractPhotoQuery pulls the subject out of common phrasings', () => {
+  assert.strictEqual(assistant.extractPhotoQuery('find me a photo of a latte in a ceramic mug'), 'a latte in a ceramic mug');
+  assert.strictEqual(assistant.extractPhotoQuery('search for a picture of espresso beans'), 'espresso beans');
+  assert.strictEqual(assistant.extractPhotoQuery('get me an image showing a cozy coffee shop'), 'a cozy coffee shop');
+  assert.strictEqual(assistant.extractPhotoQuery('find a picture'), null, 'no subject given');
+});
+
+test('buildGroundingBlock folds web search results into the prompt, clearly labeled as external, staying inert when there are none', () => {
+  assert.strictEqual(assistant.buildGroundingBlock([], null, [], []), '');
+  const withWeb = assistant.buildGroundingBlock([], null, [], [{ title: 'Photosynthesis', text: 'Photosynthesis converts light into chemical energy.' }]);
+  assert.ok(withWeb.includes('web search'));
+  assert.ok(withWeb.includes('Photosynthesis converts light into chemical energy.'));
+});
+
+test('buildChatAnswerPrompt threads web results into the user turn', () => {
+  const { user } = assistant.buildChatAnswerPrompt({
+    history: [],
+    message: 'what is photosynthesis?',
+    ragExamples: [],
+    projectExcerpt: null,
+    webResults: [{ title: 'Photosynthesis', text: 'Plants convert light into energy.' }],
+  });
+  assert.ok(user.includes('Plants convert light into energy.'));
+});
+
 console.log(`\n${passed} passed, ${process.exitCode ? 'some failed' : '0 failed'}`);

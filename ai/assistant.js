@@ -26,6 +26,7 @@ const path = require('path');
 const https = require('https');
 const os = require('os');
 const corpus = require('./corpus.js');
+const webAccess = require('../lib/web-access.js');
 
 const MODEL_FILE = 'qwen2.5-3b-instruct-q4_k_m.gguf';
 const MODEL_URL = 'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf';
@@ -286,6 +287,34 @@ function classifyUiKind(message) {
   return /\bbutton\b/.test(String(message || '').toLowerCase()) ? 'button' : 'box';
 }
 
+// "give it search access and access to pixabay" - these two are plain
+// functions, not generation: deciding WHAT the user wants (a stock photo,
+// and what to search for) needs no model call at all, so it's done the
+// same deterministic, pattern-matching way as classifyIntent/wantsUiPiece
+// above. Actually reaching Pixabay needs the user's API key and a
+// project root to save into, neither of which this module has - so chat()
+// below only ever returns the extracted search query; main.js/renderer.js
+// (which already own settings and project-root approval, same as every
+// other privileged action) do the real network call and file write.
+function wantsPhotoSearch(message) {
+  const m = String(message || '').toLowerCase();
+  const hasSearchVerb = /\b(find|search(?: for)?|look for|get me|show me|pick)\b/.test(m);
+  const namesImageNoun = /\b(photo|picture|image|pic)s?\b/.test(m);
+  return hasSearchVerb && namesImageNoun;
+}
+
+function extractPhotoQuery(message) {
+  const m = String(message || '').trim();
+  const ofMatch = m.match(/\b(?:photo|picture|image|pic)s?\s+(?:of|for|showing)\s+(.+?)[.!?]*$/i);
+  if (ofMatch) return ofMatch[1].trim().slice(0, 100) || null;
+  const stripped = m
+    .replace(/^.*?\b(?:find|search(?: for)?|look for|get me|show me|pick)\b/i, '')
+    .replace(/\b(?:a|an|the|photo|picture|image|pic)s?\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped ? stripped.slice(0, 100) : null;
+}
+
 function buildUiPieceGrammar() {
   // Always asks for both a label and an action line; for a 'box' piece the
   // action line is simply unused. One fixed shape, no open loops.
@@ -461,7 +490,7 @@ function extractNameFromMessage(message) {
   return null;
 }
 
-function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections) {
+function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections, webResults) {
   // Each piece of grounding is wrapped in its own fenced code block. Found
   // through real testing: without a clear fence, this model can blur the
   // line between "here is some context" and "here is the conversation so
@@ -488,6 +517,16 @@ function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections) {
   if (projectExcerpt) {
     block += `\n\nThe user's currently open Volt file (for context - they may be asking about this):\n\`\`\`\n${projectExcerpt}\n\`\`\`\n`;
   }
+  // "give it search access" - a general knowledge lookup (ai/corpus.js has
+  // no notion of this - see lib/web-access.js), only for things outside
+  // Volt itself. Clearly labeled as external and not fenced as code, since
+  // it's prose, not syntax to copy.
+  if (webResults && webResults.length) {
+    block += '\n\nFrom a web search (outside information - double check anything load-bearing, and say it came from a web search if you use it):\n';
+    for (const w of webResults) {
+      block += `\n- ${w.title ? w.title + ': ' : ''}${w.text}\n`;
+    }
+  }
   return block;
 }
 
@@ -500,7 +539,7 @@ function buildGroundingBlock(ragExamples, projectExcerpt, referenceSections) {
 // stays short and purely instructional; grounding (RAG examples, the
 // open file) rides in the user turn, right next to the question it's
 // meant to answer.
-function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections }) {
+function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections, webResults }) {
   const recent = (history || []).slice(-HISTORY_TURNS_KEPT * 2);
   const transcript = recent.map((t) => `${t.role === 'user' ? 'User' : 'Jolt'}: ${t.text}`).join('\n');
   // The explicit "copy it exactly" line was added after a real failure:
@@ -512,14 +551,14 @@ function buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, 
   // answers are free text with no grammar to catch this (that safety net
   // only exists on the code-insert path) - this is the only lever left,
   // and it measurably helped in testing.
-  const system = "You are Jolt, Volt Studio's small offline AI assistant. You only discuss Volt (this app's own programming language) and the user's open project. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
-  const grounding = buildGroundingBlock(ragExamples, projectExcerpt, referenceSections);
+  const system = "You are Jolt, Volt Studio's small offline AI assistant. You mainly discuss Volt (this app's own programming language) and the user's open project, but can also answer a general question using the web search results below when given some. Keep answers short - 1 to 4 sentences - unless asked for code, and say so plainly if you don't know something rather than guessing. When the Volt language reference below gives an exact command's syntax (its arguments, their order, their units), copy it exactly - never add an argument it doesn't list, drop one it does, or change what a value means (e.g. if it says a number is a percent, don't switch to a 0-1 fraction).";
+  const grounding = buildGroundingBlock(ragExamples, projectExcerpt, referenceSections, webResults);
   const user = `${grounding ? grounding.trim() + '\n\n' : ''}${transcript ? 'Conversation so far:\n' + transcript + '\n\n' : ''}Question: ${message}`;
   return { system, user };
 }
 
-async function chatAnswer(runtime, { history, message, ragExamples, projectExcerpt, referenceSections }) {
-  const { system, user } = buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections });
+async function chatAnswer(runtime, { history, message, ragExamples, projectExcerpt, referenceSections, webResults }) {
+  const { system, user } = buildChatAnswerPrompt({ history, message, ragExamples, projectExcerpt, referenceSections, webResults });
   const threads = Math.max(1, Math.min(4, os.cpus().length));
   const context = await runtime.model.createContext({ threads, contextSize: GENERATION_CONTEXT_SIZE });
   try {
@@ -607,7 +646,7 @@ function sanitizeAssetFiles(assetFiles) {
     .slice(0, 12);
 }
 
-async function chat({ userDataPath, history, message, projectSource, assetFiles }) {
+async function chat({ userDataPath, history, message, projectSource, assetFiles, webSearchEnabled }) {
   if (!isModelDownloaded(userDataPath)) {
     throw new Error('The AI assistant has not been downloaded yet.');
   }
@@ -615,6 +654,19 @@ async function chat({ userDataPath, history, message, projectSource, assetFiles 
   const runtime = await getRuntime(modelPath);
   const projectExcerpt = String(projectSource || '').slice(-PROJECT_EXCERPT_MAX_CHARS);
   const assets = sanitizeAssetFiles(assetFiles);
+
+  // "give it search access and access to pixabay" - no model call needed
+  // to tell "find me a photo of X" apart from everything else; the actual
+  // Pixabay search + download happens in main.js/renderer.js, which own
+  // the API key and the project-root approval this module doesn't have.
+  if (wantsPhotoSearch(message) || wantsPhotoSearch(withPriorContext(history, message))) {
+    const context = withPriorContext(history, message);
+    const query = extractPhotoQuery(message) || extractPhotoQuery(context);
+    if (!query) {
+      return { type: 'ask', text: 'What should the photo show? (e.g. "a latte in a ceramic mug")' };
+    }
+    return { type: 'photoSearch', text: `Searching Pixabay for "${query}"...`, query };
+  }
 
   if (wantsUiPiece(message) || wantsUiPiece(withPriorContext(history, message))) {
     const context = withPriorContext(history, message);
@@ -655,8 +707,13 @@ async function chat({ userDataPath, history, message, projectSource, assetFiles 
 
   const ragExamples = corpus.retrieveExamples(message, RAG_SNIPPETS_PER_TURN);
   const referenceSections = corpus.retrieveReferenceSections(message, REFERENCE_SECTIONS_PER_TURN);
+  // "give it search access" - only for plain chat questions, never for code
+  // generation (the grammar there is for Volt syntax, not web prose), and
+  // only when the user has turned it on (settings.joltWebSearchEnabled,
+  // read by main.js - this module never reads settings itself).
+  const webResults = webSearchEnabled ? await webAccess.generalWebSearch(message) : [];
 
-  const text = await chatAnswer(runtime, { history, message, ragExamples, projectExcerpt, referenceSections });
+  const text = await chatAnswer(runtime, { history, message, ragExamples, projectExcerpt, referenceSections, webResults });
   return { type: 'chat', text };
 }
 
@@ -861,5 +918,7 @@ module.exports = {
   paletteHintFor,
   pictureRule,
   sanitizeAssetFiles,
+  wantsPhotoSearch,
+  extractPhotoQuery,
   chat,
 };

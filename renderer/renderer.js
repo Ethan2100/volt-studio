@@ -1363,6 +1363,38 @@ window.addEventListener('message', (ev) => {
         .then((result) => reply({ type: 'aiChatReply', req: m.req, ...result }));
       break;
     }
+    // "give it search access and access to pixabay" - the panel is a
+    // sandboxed iframe with no api.* of its own, so it reaches Pixabay and
+    // its own settings only through these bridge cases, same pattern as
+    // every other privileged action above.
+    case 'aiPixabaySearch':
+      api.searchPixabay(String(m.query || ''))
+        .then((result) => reply({ type: 'aiPixabayResults', req: m.req, ...result }));
+      break;
+    case 'aiPixabaySave':
+      if (!state.projectRoot) { reply({ type: 'aiPixabaySaved', req: m.req, ok: false, error: 'Open or save this game in a project folder first.' }); break; }
+      api.savePixabayPhoto(state.projectRoot, m.photo || {})
+        .then((result) => reply({ type: 'aiPixabaySaved', req: m.req, ...result }))
+        .catch((err) => reply({ type: 'aiPixabaySaved', req: m.req, ok: false, error: err.message }));
+      break;
+    case 'aiGetSettings':
+      reply({
+        type: 'aiSettings',
+        req: m.req,
+        pixabayApiKey: state.settings.pixabayApiKey || '',
+        joltWebSearchEnabled: state.settings.joltWebSearchEnabled !== false,
+      });
+      break;
+    case 'aiSetSettings': {
+      const patch = {};
+      if (typeof m.pixabayApiKey === 'string') patch.pixabayApiKey = m.pixabayApiKey.trim();
+      if (typeof m.joltWebSearchEnabled === 'boolean') patch.joltWebSearchEnabled = m.joltWebSearchEnabled;
+      api.setSettings(patch).then((saved) => {
+        state.settings = saved || state.settings;
+        reply({ type: 'aiSettingsSaved', req: m.req, ok: true });
+      }).catch((err) => reply({ type: 'aiSettingsSaved', req: m.req, ok: false, error: err.message }));
+      break;
+    }
     case 'openScript': openWorldStudioScript(entry, m, reply); break;
     // Jolt ("allow it to also edit ui maker... safe access to the whole of
     // volt"): add a single UI Maker piece (box/button) to the project's

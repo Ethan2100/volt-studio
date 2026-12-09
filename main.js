@@ -14,6 +14,7 @@ const { MicroPythonUploader } = require('./lib/micropython.js');
 const pluginsLib = require('./lib/plugins.js');
 const projectFiles = require('./lib/project-files.js');
 const aiAssistant = require('./ai/assistant.js');
+const webAccess = require('./lib/web-access.js');
 
 let SerialPort = null;
 try { ({ SerialPort } = require('serialport')); } catch (e) { console.error('serialport not available:', e.message); }
@@ -28,7 +29,7 @@ let busy = false;            // an upload is running
 //  Settings (saved in the app's data folder)
 // ---------------------------------------------------------------------
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
-let settings = { arduinoCli: '', board: 'arduino:avr:uno', port: '', lastFile: '', fontSize: 15, baud: 9600 };
+let settings = { arduinoCli: '', board: 'arduino:avr:uno', port: '', lastFile: '', fontSize: 15, baud: 9600, pixabayApiKey: '', joltWebSearchEnabled: true };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, 'utf8'))); } catch { /* first run */ }
 // The AI tab and its Gemini/Anthropic keys were removed; an old
 // settings.json may still carry those fields, but they're dead weight now.
@@ -474,10 +475,19 @@ function listAiAssets(dir) {
   if (!dir) return [];
   try {
     const real = requireProjectRoot(dir);
-    return fs.readdirSync(real)
-      .filter((f) => AI_ASSET_EXTENSIONS.has(path.extname(f).toLowerCase()))
-      .sort()
-      .slice(0, 12);
+    const topLevel = fs.readdirSync(real)
+      .filter((f) => AI_ASSET_EXTENSIONS.has(path.extname(f).toLowerCase()));
+    // Pixabay downloads (see images:savePixabayPhoto below) land in
+    // Assets/, same as every other asset import, so the top-level-only
+    // scan above would never surface them to the picture-grammar feature.
+    let inAssetsFolder = [];
+    try {
+      const assetsDir = path.join(real, 'Assets');
+      inAssetsFolder = fs.readdirSync(assetsDir)
+        .filter((f) => AI_ASSET_EXTENSIONS.has(path.extname(f).toLowerCase()))
+        .map((f) => `Assets/${f}`);
+    } catch { /* no Assets subfolder yet */ }
+    return topLevel.concat(inAssetsFolder).sort().slice(0, 12);
   } catch {
     return [];
   }
@@ -491,8 +501,37 @@ ipcMain.handle('ai:chat', async (e, { history, message, projectSource, assetDir 
       message,
       projectSource,
       assetFiles: listAiAssets(assetDir),
+      webSearchEnabled: settings.joltWebSearchEnabled !== false,
     });
     return { ok: true, ...result };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+// "give it access to pixabay" - the actual network call and project-root
+// write happen here (never in ai/assistant.js - see the module's own
+// comment on this), gated the same way every other privileged action in
+// this file is: a key the user set in Settings, and a root that was
+// already approved through the real file-open flow.
+ipcMain.handle('images:searchPixabay', async (e, { query }) => {
+  try {
+    const hits = await webAccess.searchPixabay(settings.pixabayApiKey, query);
+    return { ok: true, hits };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('images:savePixabayPhoto', async (e, { root, photo }) => {
+  try {
+    const dir = requireProjectRoot(root);
+    const bytes = await webAccess.fetchPixabayImage(photo && photo.downloadURL);
+    const base64 = bytes.toString('base64');
+    const tag = String((photo && photo.tags) || 'photo').split(',')[0].trim().replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'photo';
+    const name = `pixabay-${tag}-${(photo && photo.id) || Date.now()}.jpg`;
+    const saved = projectFiles.importAssetBytes(dir, name, base64);
+    return { ok: true, ...saved };
   } catch (err) {
     return { ok: false, error: err.message };
   }

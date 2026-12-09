@@ -80,6 +80,8 @@ contextBridge.exposeInMainWorld('volt', {
   aiGenerate: (name, description) => ipcRenderer.invoke('ai:generate', { name, description }),
   aiChat: (history, message, projectSource, assetDir) => ipcRenderer.invoke('ai:chat', { history, message, projectSource, assetDir }),
   onAiDownloadProgress: on('ai:downloadProgress'),
+  searchPixabay: (query) => ipcRenderer.invoke('images:searchPixabay', { query }),
+  savePixabayPhoto: (root, photo) => ipcRenderer.invoke('images:savePixabayPhoto', { root, photo }),
 
   onConsole: on('console'),
   onMenu: on('menu'),
