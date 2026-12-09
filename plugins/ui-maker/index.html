@@ -982,6 +982,16 @@ function renderStage() {
         lbl.textContent = Math.round(pct) + '%';
         d.appendChild(lbl);
       }
+    } else if (el.kind === 'icon' && el.iconMode === 'image') {
+      // A custom image used as the icon, instead of picking from the
+      // built-in SVG library - same "picture fills the piece" pattern as
+      // an image button's face.
+      d.style.boxSizing = 'border-box'; d.style.overflow = 'hidden';
+      const preview = el.localPreview;
+      if (preview) { if (!holoClass) d.style.background = bgValueFor(el); d.style.backgroundImage = `url("${preview}")`; d.style.backgroundSize = 'contain'; d.style.backgroundRepeat = 'no-repeat'; d.style.backgroundPosition = 'center'; }
+      else { d.style.background = '#2a2f3a'; const p = document.createElement('span'); p.className = 'ph'; p.textContent = el.src ? 'Saved - reopen to preview it again' : '(no image)'; d.appendChild(p); }
+      const bw = Math.max(0, Number(el.borderWidth) || 0);
+      if (bw > 0) d.style.border = `${bw}px solid ${cssVal(el.borderColor, '#000000')}`;
     } else if (el.kind === 'icon') {
       d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.style.boxSizing = 'border-box';
       if (!holoClass) d.style.background = bgValueFor(el);
@@ -1672,8 +1682,15 @@ function renderProps() {
     </select></div>`;
   }
   if (one && one.kind === 'icon') {
-    const cur = ICON_LIBRARY[one.icon] ? one.icon : 'star';
-    h += `<div class="field"><label>Icon</label><div class="iconGrid">${Object.keys(ICON_LIBRARY).map((k) => `<button type="button" data-seticon="${k}" class="${cur === k ? 'on' : ''}" title="${esc(ICON_LIBRARY[k].label)}">${iconSvgMarkup(k)}</button>`).join('')}</div></div>`;
+    const iconMode = one.iconMode === 'image' ? 'image' : 'builtin';
+    h += `<div class="field"><label>Icon source</label><div class="row"><button type="button" data-iconmode="builtin" class="${iconMode === 'builtin' ? 'on' : ''}">Built-in icon</button><button type="button" data-iconmode="image" class="${iconMode === 'image' ? 'on' : ''}">Custom image</button></div></div>`;
+    if (iconMode === 'image') {
+      const status = one.src ? ('Saved as ' + esc(one.src)) : (one.localPreview ? 'Previewing only - open or save this game in a project folder to save it for real.' : 'Not saved');
+      h += `<div class="field"><label>Image</label><div class="scriptbox">${status}</div><button type="button" data-act="replaceImage">${one.localPreview || one.src ? 'Replace image…' : 'Choose image…'}</button></div>`;
+    } else {
+      const cur = ICON_LIBRARY[one.icon] ? one.icon : 'star';
+      h += `<div class="field"><label>Icon</label><div class="iconGrid">${Object.keys(ICON_LIBRARY).map((k) => `<button type="button" data-seticon="${k}" class="${cur === k ? 'on' : ''}" title="${esc(ICON_LIBRARY[k].label)}">${iconSvgMarkup(k)}</button>`).join('')}</div></div>`;
+    }
   }
   if (one && (one.kind === 'checkbox' || one.kind === 'toggle')) {
     h += `<div class="field"><label>Label</label><input type="text" data-f="label" value="${esc(one.label || '')}" placeholder="${one.kind === 'toggle' ? 'Toggle' : 'Checkbox'}"></div>`;
@@ -2083,6 +2100,12 @@ function wireProps(els, one) {
   box.querySelectorAll('[data-seticon]').forEach((b) => b.addEventListener('click', () => {
     if (!one) return; one.icon = b.dataset.seticon;
     renderProps(); renderStage(); renderLayers(); commit(); persist();
+  }));
+  box.querySelectorAll('[data-iconmode]').forEach((b) => b.addEventListener('click', () => {
+    if (!one || one.kind !== 'icon') return;
+    const mode = b.dataset.iconmode;
+    if (mode === 'image') one.iconMode = 'image'; else delete one.iconMode;
+    renderProps(); renderStage(); commit(); persist();
   }));
   box.querySelectorAll('[data-f8]').forEach((inp) => {
     inp.addEventListener('change', () => {
@@ -2649,7 +2672,7 @@ function genVoltLines() {
   for (const s of doc.screens) {
     if (s.src && !seenMedia.has(s.id)) { seenMedia.add(s.id); lines.push(`image ${mediaVar(s)} = "${s.src}"`); }
     for (const el of s.elements) {
-      if ((isMediaKind(el.kind) || (el.kind === 'avatar' && el.src)) && el.src && !seenMedia.has(el.id)) {
+      if ((isMediaKind(el.kind) || ((el.kind === 'avatar' || (el.kind === 'icon' && el.iconMode === 'image')) && el.src)) && el.src && !seenMedia.has(el.id)) {
         seenMedia.add(el.id);
         lines.push(`${el.kind === 'video' ? 'video' : 'image'} ${mediaVar(el)} = "${el.src}"`);
       }
@@ -2657,6 +2680,7 @@ function genVoltLines() {
   }
   const skipped = [];
   for (const s of doc.screens) for (const el of s.elements) if (isMediaKind(el.kind) && !el.src) skipped.push(el.name || `a ${el.kind}`);
+  for (const s of doc.screens) for (const el of s.elements) if (el.kind === 'icon' && el.iconMode === 'image' && !el.src) skipped.push(el.name || 'an icon (falls back to its built-in icon until the image is saved)');
   if (skipped.length) lines.push(`// Not included yet (not saved to this project's Assets): ${skipped.join(', ')} - open or save this game in a project folder, replace it once to save it, then generate again.`);
   lines.push('');
   const webFonts = customFontNames(doc.screens.flatMap((sc) => sc.elements));
@@ -2748,6 +2772,11 @@ function genVoltLines() {
       if (el.kind === 'box' || el.kind === 'shape' || el.kind === 'arrangement') {
         const tag = el.kind === 'box' && HEADING_TAGS.has(el.tag) ? el.tag : 'div';
         lines.push(`# (() => { const v = document.createElement('${tag}'); ${setClass}v.textContent = ${jstr(el.text)}; v.style.cssText = ${jstr(style)};${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+      }
+      else if (el.kind === 'icon' && el.iconMode === 'image' && el.src) {
+        const extra = 'box-sizing:border-box;overflow:hidden;';
+        const mv = mediaVar(el);
+        lines.push(`# (() => { const v = document.createElement('div'); ${setClass}v.style.cssText = ${jstr(style + extra)}; v.style.backgroundImage = 'url(' + ${mv}.src + ')'; v.style.backgroundSize = 'contain'; v.style.backgroundRepeat = 'no-repeat'; v.style.backgroundPosition = 'center';${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
       else if (el.kind === 'icon') {
         const extra = 'display:flex;align-items:center;justify-content:center;box-sizing:border-box;';
