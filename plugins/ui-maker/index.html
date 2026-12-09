@@ -709,28 +709,66 @@ function reflowArrangement(arrId) {
   if (!members.length) return; // nothing to lay out - leave its size as the user left it
   const dir = container.arrDir === 'col' ? 'col' : 'row';
   const gap = container.arrGap ?? 3, align = container.arrAlign || 'start', pad = Math.max(0, Number(container.arrPadding) || 0);
+  const sizing = container.arrSizing === 'fixed' ? 'fixed' : 'hug';
+  const justify = container.arrJustify || 'start';
   const mainKey = dir === 'row' ? 'x' : 'y', mainDim = dir === 'row' ? 'w' : 'h';
   const crossKey = dir === 'row' ? 'y' : 'x', crossDim = dir === 'row' ? 'h' : 'w';
-  // Hugs its contents - the container grows to fit however much its
-  // members need along the main axis, and to the widest/tallest member
-  // across the other - like an App Inventor arrangement or a Figma
-  // auto-layout frame with "hug contents", rather than a fixed box members
-  // could silently spill out of if it were sized by hand instead.
-  const totalMain = members.reduce((s, m) => s + m[mainDim], 0) + gap * (members.length - 1);
-  const maxCross = Math.max(...members.map((m) => m[crossDim]));
-  container[mainDim] = clamp(totalMain + pad * 2, 2, 100 - container[mainKey]);
-  container[crossDim] = clamp(maxCross + pad * 2, 2, 100 - container[crossKey]);
+  const totalMembersMain = members.reduce((s, m) => s + m[mainDim], 0);
+  const totalGapMain = gap * (members.length - 1);
+  if (sizing === 'hug') {
+    // Hugs its contents - the container grows to fit however much its
+    // members need along the main axis, and to the widest/tallest member
+    // across the other - like an App Inventor arrangement or a Figma
+    // auto-layout frame with "hug contents", rather than a fixed box members
+    // could silently spill out of if it were sized by hand instead.
+    const totalMain = totalMembersMain + totalGapMain;
+    const maxCross = Math.max(...members.map((m) => m[crossDim]));
+    container[mainDim] = clamp(totalMain + pad * 2, 2, 100 - container[mainKey]);
+    container[crossDim] = clamp(maxCross + pad * 2, 2, 100 - container[crossKey]);
+  }
+  // Fixed sizing keeps whatever main/cross size the user set (by resizing the
+  // arrangement itself), and the members are distributed within that space
+  // instead of the container reshaping around them - this is what makes
+  // "space between"/"space around"/"space evenly" distribution meaningful.
   const innerMainStart = container[mainKey] + pad;
   const innerCrossStart = container[crossKey] + pad;
+  const innerMainExtent = Math.max(0, container[mainDim] - pad * 2);
   const innerCrossExtent = Math.max(0, container[crossDim] - pad * 2);
-  let cursor = innerMainStart;
-  for (const m of members) {
-    m[mainKey] = clamp(cursor, 0, 100 - m[mainDim]);
-    cursor += m[mainDim] + gap;
+  let positions;
+  if (sizing === 'fixed' && justify !== 'start') {
+    const freeSpace = Math.max(0, innerMainExtent - totalMembersMain - totalGapMain);
+    if (justify === 'center') {
+      let cursor = innerMainStart + freeSpace / 2;
+      positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap; return p; });
+    } else if (justify === 'end') {
+      let cursor = innerMainStart + freeSpace;
+      positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap; return p; });
+    } else if (justify === 'space-between' && members.length > 1) {
+      const extraGap = freeSpace / (members.length - 1);
+      let cursor = innerMainStart;
+      positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap + extraGap; return p; });
+    } else if (justify === 'space-around') {
+      const unit = freeSpace / members.length;
+      let cursor = innerMainStart + unit / 2;
+      positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap + unit; return p; });
+    } else if (justify === 'space-evenly') {
+      const unit = freeSpace / (members.length + 1);
+      let cursor = innerMainStart + unit;
+      positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap + unit; return p; });
+    } else {
+      let cursor = innerMainStart;
+      positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap; return p; });
+    }
+  } else {
+    let cursor = innerMainStart;
+    positions = members.map((m) => { const p = cursor; cursor += m[mainDim] + gap; return p; });
+  }
+  members.forEach((m, i) => {
+    m[mainKey] = clamp(positions[i], 0, 100 - m[mainDim]);
     if (align === 'center') m[crossKey] = clamp(innerCrossStart + (innerCrossExtent - m[crossDim]) / 2, 0, 100 - m[crossDim]);
     else if (align === 'end') m[crossKey] = clamp(innerCrossStart + innerCrossExtent - m[crossDim], 0, 100 - m[crossDim]);
     else m[crossKey] = clamp(innerCrossStart, 0, 100 - m[crossDim]);
-  }
+  });
 }
 // Assigns (or clears, with arrId === null) which arrangement a single
 // element belongs to - the "Place inside" dropdown's handler. Appends to
@@ -894,7 +932,7 @@ function renderStage() {
     d.className = 'el' + (sel.has(el.id) ? ' sel' : '') + holoClass + animClass;
     d.dataset.id = el.id;
     d.style.left = el.x + '%'; d.style.top = el.y + '%'; d.style.width = el.w + '%'; d.style.height = el.h + '%';
-    d.style.borderRadius = (el.radius || 0) + 'px';
+    d.style.cssText += radiusCssFor(el);
     // Opacity/rotation/blur/shadow apply the same way to every kind, so
     // they're appended once here from the same helper styleFor() (codegen)
     // uses, rather than duplicated per branch below.
@@ -1606,8 +1644,20 @@ function renderProps() {
       <option value="center"${one.arrAlign === 'center' ? ' selected' : ''}>Centre</option>
       <option value="end"${one.arrAlign === 'end' ? ' selected' : ''}>${dirv === 'row' ? 'Bottom' : 'Right'}</option>
     </select></div>`;
+    const sizingv = one.arrSizing === 'fixed' ? 'fixed' : 'hug';
+    h += `<div class="field"><label>Sizing</label><div class="row"><button type="button" data-arrsizing="hug" class="${sizingv === 'hug' ? 'on' : ''}">Hug contents</button><button type="button" data-arrsizing="fixed" class="${sizingv === 'fixed' ? 'on' : ''}">Fixed size</button></div></div>`;
+    if (sizingv === 'fixed') {
+      h += `<div class="field"><label>Distribute</label><select data-arrjustify>
+        <option value="start"${(one.arrJustify || 'start') === 'start' ? ' selected' : ''}>${dirv === 'row' ? 'Left' : 'Top'}</option>
+        <option value="center"${one.arrJustify === 'center' ? ' selected' : ''}>Centre</option>
+        <option value="end"${one.arrJustify === 'end' ? ' selected' : ''}>${dirv === 'row' ? 'Right' : 'Bottom'}</option>
+        <option value="space-between"${one.arrJustify === 'space-between' ? ' selected' : ''}>Space between</option>
+        <option value="space-around"${one.arrJustify === 'space-around' ? ' selected' : ''}>Space around</option>
+        <option value="space-evenly"${one.arrJustify === 'space-evenly' ? ' selected' : ''}>Space evenly</option>
+      </select></div>`;
+    }
     const memberCount = ui.elements.filter((e) => e.arrangementId === one.id).length;
-    h += `<div class="field"><div class="hint">${memberCount ? memberCount + ' piece' + (memberCount === 1 ? '' : 's') + ' placed inside - sizes itself to fit them, so width/height above follow automatically.' : 'Empty - select a piece and use its "Place inside" field to add one.'}</div></div>`;
+    h += `<div class="field"><div class="hint">${memberCount ? memberCount + ' piece' + (memberCount === 1 ? '' : 's') + ' placed inside' + (sizingv === 'fixed' ? ' - resize the arrangement itself with its handles; contents distribute to fill it.' : ' - sizes itself to fit them, so width/height above follow automatically.') : 'Empty - select a piece and use its "Place inside" field to add one.'}</div></div>`;
   }
   if (one && one.kind === 'shape') {
     const shapeType = one.shapeType || 'rectangle';
@@ -1749,7 +1799,21 @@ function renderProps() {
   // entirely, so the field would do nothing - hide it rather than leave a
   // control on screen that has no visible effect.
   const hideRadius = (one && one.kind === 'shape' && (one.shapeType || 'rectangle') !== 'rectangle') || (one && one.kind === 'spacer');
-  if (!hideRadius) h += `<div class="field"><label>Corner radius (px)</label><input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}"></div>`;
+  if (!hideRadius) {
+    const unlinked = one && one.radiusLinked === false;
+    h += `<div class="field"><label>Corner radius (px)<button type="button" data-radiusunlink class="sectionAction" style="float:right;margin-left:0" title="${unlinked ? 'Use one radius for all four corners' : 'Set each corner separately'}">${unlinked ? '⚭ Linked' : '⚮ Per corner'}</button></label>`;
+    if (unlinked) {
+      h += `<div class="row">`
+        + `<input type="number" min="0" max="200" data-f="radiusTL" value="${one.radiusTL || 0}" title="Top-left">`
+        + `<input type="number" min="0" max="200" data-f="radiusTR" value="${one.radiusTR || 0}" title="Top-right">`
+        + `<input type="number" min="0" max="200" data-f="radiusBR" value="${one.radiusBR || 0}" title="Bottom-right">`
+        + `<input type="number" min="0" max="200" data-f="radiusBL" value="${one.radiusBL || 0}" title="Bottom-left">`
+        + `</div>`;
+    } else {
+      h += `<input type="number" min="0" max="200" data-f="radius" value="${els[0].radius || 0}">`;
+    }
+    h += `</div>`;
+  }
   // Appearance: opacity, rotation, blur and a drop shadow - these work the
   // same way on every kind, Image and Video included, so unlike background/
   // border they're not gated behind `!isMedia`.
@@ -2123,6 +2187,13 @@ function wireProps(els, one) {
     ta.addEventListener('input', apply);
     ta.addEventListener('change', () => { apply(); renderProps(); commit(); });
   });
+  box.querySelectorAll('[data-radiusunlink]').forEach((b) => b.addEventListener('click', () => {
+    if (!one) return;
+    const nowUnlinked = one.radiusLinked !== false;
+    if (nowUnlinked) { one.radiusTL = one.radiusTR = one.radiusBR = one.radiusBL = one.radius || 0; one.radiusLinked = false; }
+    else { one.radius = one.radiusTL || 0; delete one.radiusLinked; delete one.radiusTL; delete one.radiusTR; delete one.radiusBR; delete one.radiusBL; }
+    renderProps(); renderStage(); commit(); persist();
+  }));
   box.querySelectorAll('[data-divorient]').forEach((b) => b.addEventListener('click', () => {
     for (const e of els) {
       if (e.orientation !== b.dataset.divorient) { const t = e.w; e.w = e.h; e.h = t; }
@@ -2172,6 +2243,25 @@ function wireProps(els, one) {
     selEl.addEventListener('change', () => {
       if (!one || one.kind !== 'arrangement') return;
       one.arrAlign = selEl.value; reflowArrangement(one.id); renderStage(); renderProps(); commit(); persist();
+    });
+  });
+  box.querySelectorAll('[data-arrsizing]').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (!one || one.kind !== 'arrangement') return;
+      const next = b.dataset.arrsizing;
+      if (next === 'fixed' && one.arrSizing !== 'fixed') {
+        // switching from hug to fixed: keep the current (already-hugged) size as the fixed size
+        one.arrSizing = 'fixed';
+      } else if (next === 'hug') {
+        delete one.arrSizing;
+      }
+      reflowArrangement(one.id); renderStage(); renderProps(); commit(); persist();
+    });
+  });
+  box.querySelectorAll('[data-arrjustify]').forEach((selEl) => {
+    selEl.addEventListener('change', () => {
+      if (!one || one.kind !== 'arrangement') return;
+      one.arrJustify = selEl.value; reflowArrangement(one.id); renderStage(); renderProps(); commit(); persist();
     });
   });
 }
@@ -2507,17 +2597,29 @@ function positionStyleFor(el, scr) {
   if (tx !== '0' || ty !== '0') s += `translate:${tx} ${ty};`;
   return s + 'box-sizing:border-box;';
 }
+// Corner radius, as one value (the common case) or four independent ones
+// (Figma's "unlink corners") - el.radiusLinked === false and at least one
+// of TL/TR/BR/BL set switches a piece into the 4-value form; everything
+// else keeps using the single el.radius exactly as before.
+function radiusCssFor(el) {
+  if (el.radiusLinked === false) {
+    const tl = Math.max(0, Number(el.radiusTL) || 0), tr = Math.max(0, Number(el.radiusTR) || 0),
+      br = Math.max(0, Number(el.radiusBR) || 0), bl = Math.max(0, Number(el.radiusBL) || 0);
+    return `border-radius:${tl}px ${tr}px ${br}px ${bl}px;`;
+  }
+  return `border-radius:${Math.max(0, Number(el.radius) || 0)}px;`;
+}
 function styleFor(el, scr) {
   let s = positionStyleFor(el, scr || ui);
-  if (isMediaKind(el.kind)) return s + `border-radius:${Math.max(0, Number(el.radius) || 0)}px;object-fit:cover;` + extraStyleFor(el);
+  if (isMediaKind(el.kind)) return s + radiusCssFor(el) + `object-fit:cover;` + extraStyleFor(el);
   const holo = !!holoClassFor(el);
   const bg = holo ? '' : `background:${bgValueFor(el)};`;
   let outline;
   if (el.kind === 'shape') {
     const clip = shapeClipFor(el.shapeType);
-    outline = clip === 'circle' ? 'border-radius:50%;' : clip ? `clip-path:${clip};` : `border-radius:${Math.max(0, Number(el.radius) || 0)}px;`;
+    outline = clip === 'circle' ? 'border-radius:50%;' : clip ? `clip-path:${clip};` : radiusCssFor(el);
   } else {
-    outline = `border-radius:${Math.max(0, Number(el.radius) || 0)}px;`;
+    outline = radiusCssFor(el);
   }
   const bw = Math.max(0, Number(el.borderWidth) || 0);
   const border = bw > 0 ? `border:${bw}px solid ${cssVal(el.borderColor, '#000000')};` : '';
