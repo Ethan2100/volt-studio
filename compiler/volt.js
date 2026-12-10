@@ -274,6 +274,32 @@ function parse(tokens) {
     return body;
   }
 
+  // 'box (k % 5) * 48, 0, 46, 10 color "#fff"' starts with a bracket that is the
+  // first part of a number, not a call like 'draw()'. The word before is only
+  // a command when, right after the matching ')' on the same line, the line
+  // carries on: an operator, a comma, or a word like 'at' / 'color' / 'to'.
+  // A bare 'draw()' or 'draw(x)' - nothing after the ')' - stays a function call.
+  const COMMAND_OPTION_WORDS = ['and', 'or', 'at', 'to', 'from', 'color', 'size', 'frame', 'flip', 'flipped', 'scale', 'alpha', 'flash', 'tint', 'glow', 'angle',
+    'edge', 'edgecolor', 'round', 'centered', 'right', 'shadow', 'font', 'bold', 'volume', 'for', 'tempo', 'stick', 'button', 'icons'];
+  const CONTINUES_AN_EXPRESSION = [',', '+', '-', '*', '/', '%', '==', '!=', '<', '>', '<=', '>='];
+  function parenOpensCommandArgs() {
+    if (peek(1).type !== '(') return false;
+    let depth = 0, k = 1;
+    for (; ; k++) {
+      const tk = peek(k);
+      if (tk.type === 'eof') return false;
+      if (tk.type === '(') depth++;
+      else if (tk.type === ')' && --depth === 0) break;
+    }
+    const close = peek(k), after = peek(k + 1);
+    if (after.type === 'eof' || after.line !== close.line) return false;
+    // Only the command's own option words count - never just "some word": a
+    // call followed by another statement on the same line ('draw() paint "#000"')
+    // must stay a call.
+    const word = after.type === 'ident' ? after.value : after.type;
+    return CONTINUES_AN_EXPRESSION.includes(after.type) || COMMAND_OPTION_WORDS.includes(word);
+  }
+
   let pageDepth = 0;   // inside page "..." { } - buttons and fields are fine there
   // Is the word at the cursor a website command? (and not e.g. 'row = 2')
   function isWebStatement() {
@@ -286,7 +312,8 @@ function parse(tokens) {
       // picture "cup.svg"  or  picture pics[i]  (a file name worked out while running)
       case 'picture': return n.type === 'string' || n.type === 'ident' && n.value !== 'from';
       case 'heading': case 'tell': return !NOT_A_COMMAND.includes(n.type) && n.type !== '.' && n.type !== 'eof';
-      case 'go': return n.type === 'string' || n.type === 'ident' && !NOT_A_COMMAND.includes(peek(2).type);
+      // go "Order"   go page   go currentPage()   go pages[i]
+      case 'go': return n.type === 'string' || n.type === 'ident' && (peek(2).type === '(' || peek(2).type === '[' || !NOT_A_COMMAND.includes(peek(2).type));
       case 'field': case 'choose': case 'checkbox': case 'slider': return n.type === 'ident' && peek(2).type === 'string';
       default: return false;
     }
@@ -728,7 +755,7 @@ function parse(tokens) {
           return { kind: 'IndexAssign', name: t.value, index, value, line };
         }
         // Game and list commands
-        if ((GAME_WORDS.includes(t.value) || LIST_WORDS.includes(t.value)) && !NOT_A_COMMAND.includes(peek(1).type)) {
+        if ((GAME_WORDS.includes(t.value) || LIST_WORDS.includes(t.value)) && (!NOT_A_COMMAND.includes(peek(1).type) || parenOpensCommandArgs())) {
           next();
           return gameStatement(t, topLevel);
         }

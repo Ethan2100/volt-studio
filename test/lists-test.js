@@ -112,4 +112,16 @@ for (const [src, msg] of errors) {
 for (const src of ['#html\nlet best = saved("best", 0)\nsave "best", best + 1\nlet song = "c5 e5 g5 _ - e5"\nmusic song, "c3 - g2 -" tempo 150\nmusic off\nlet save = 4\nsave += 1\n', '#js\nlet box = 2\nbox += 1\nprint box\n', '#python\nfn draw(n) { return n }\nprint draw(3)\n', '#c++\npin buzzer = 8\ntone buzzer 440 for 100ms\n']) {
   try { volt.compile(src); console.log('pass  still compiles: ' + src.split('\n')[1]); } catch (e) { failed++; console.log('FAIL  ' + e.message); }
 }
+// A command's first argument may start with a bracket ('box (k % 5) * 48, ...'),
+// 'go' may take a call or an index, and a plain function call that happens to
+// be named like a command still compiles as a call.
+for (const src of [
+  '#html\ncanvas 10,10\nlet k = 2\nbox (k % 5) * 48, 0, 4, 4 color "#fff"\ncircle (k) + 1, 1, 2 color "#fff"\nwrite (k) + 1 at 1, 2\n',
+  '#html\nlet l = []\nlet x = 1\nadd (x + 1) to l\n',
+  '#html\nlet pages = ["A", "B"]\npage "A" { button "x" { go currentPage() }\n button "y" { go pages[1] } }\npage "B" { print "b" }\n',
+  '#html\ncanvas 10,10\nfn draw() { paint "#000" }\ndraw() paint "#111"\nevery frame { draw() }\n',
+  '#html\ncanvas 10,10\nfn box(a, b) { return a + b }\nlet q = box(1, 2)\nprint q\n',
+]) {
+  try { volt.compile(src); console.log('pass  bracket/go form compiles: ' + src.split('\n')[1].slice(0, 50)); } catch (e) { failed++; console.log('FAIL  ' + e.message + '  in: ' + src.split('\n')[1]); }
+}
 process.exitCode = failed ? 1 : 0;
