@@ -2917,7 +2917,7 @@ function genVoltLines() {
         // An image-button's picture is its whole face (no text, no
         // background colour showing through it); an icon-button swaps the
         // label for the same inline-SVG markup the Icon piece uses.
-        const imgFaceExtra = el.faceMode === 'image' ? `padding:0;overflow:hidden;background-image:url(${jstr(el.localPreview || el.src || '')});background-size:cover;background-position:center;` : '';
+        const imgFaceExtra = el.faceMode === 'image' ? `padding:0;overflow:hidden;background-image:url(${jstr(el.src || el.localPreview || '')});background-size:cover;background-position:center;` : '';
         const faceContent = el.faceMode === 'image' ? '' : el.faceMode === 'icon' ? `v.innerHTML = ${jstr(iconSvgMarkup(el.icon))}; ` : `v.textContent = ${jstr(el.text || 'Button')}; `;
         lines.push(`# (() => { const v = document.createElement('button'); ${btnId}${setClass}${faceContent}v.style.cssText = ${jstr(style + borderReset + imgFaceExtra)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} };${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
