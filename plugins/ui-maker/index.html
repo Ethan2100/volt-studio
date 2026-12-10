@@ -2705,7 +2705,7 @@ function genVoltLines() {
   for (const s of doc.screens) {
     if (s.src && !seenMedia.has(s.id)) { seenMedia.add(s.id); lines.push(`image ${mediaVar(s)} = "${s.src}"`); }
     for (const el of s.elements) {
-      if ((isMediaKind(el.kind) || ((el.kind === 'avatar' || (el.kind === 'icon' && el.iconMode === 'image')) && el.src)) && el.src && !seenMedia.has(el.id)) {
+      if ((isMediaKind(el.kind) || ((el.kind === 'avatar' || (el.kind === 'icon' && el.iconMode === 'image') || (el.kind === 'button' && el.faceMode === 'image')) && el.src)) && el.src && !seenMedia.has(el.id)) {
         seenMedia.add(el.id);
         lines.push(`${el.kind === 'video' ? 'video' : 'image'} ${mediaVar(el)} = "${el.src}"`);
       }
@@ -2917,9 +2917,14 @@ function genVoltLines() {
         // An image-button's picture is its whole face (no text, no
         // background colour showing through it); an icon-button swaps the
         // label for the same inline-SVG markup the Icon piece uses.
-        const imgFaceExtra = el.faceMode === 'image' ? `padding:0;overflow:hidden;background-image:url(${jstr(el.src || el.localPreview || '')});background-size:cover;background-position:center;` : '';
+        // A saved picture is declared as a Volt image at the top of the block (like an Image
+        // piece), so Preview and every export pack it into the page; a plain CSS url() to
+        // "Assets/..." would not be packed and shows blank outside the project folder.
+        const faceVar = el.faceMode === 'image' && el.src ? mediaVar(el) : '';
+        const imgFaceExtra = el.faceMode === 'image' ? `padding:0;overflow:hidden;${faceVar ? '' : `background-image:url(${jstr(el.localPreview || '')});`}background-size:cover;background-position:center;` : '';
+        const faceBg = faceVar ? `v.style.backgroundImage = 'url(' + ${faceVar}.src + ')'; ` : '';
         const faceContent = el.faceMode === 'image' ? '' : el.faceMode === 'icon' ? `v.innerHTML = ${jstr(iconSvgMarkup(el.icon))}; ` : `v.textContent = ${jstr(el.text || 'Button')}; `;
-        lines.push(`# (() => { const v = document.createElement('button'); ${btnId}${setClass}${faceContent}v.style.cssText = ${jstr(style + borderReset + imgFaceExtra)}; v.onclick = () => { ${call}${vfxCallFor(el, 'v')} };${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
+        lines.push(`# (() => { const v = document.createElement('button'); ${btnId}${setClass}${faceContent}v.style.cssText = ${jstr(style + borderReset + imgFaceExtra)}; ${faceBg}v.onclick = () => { ${call}${vfxCallFor(el, 'v')} };${a11yFor(el, 'v')} ${target}.appendChild(v);${animExtraFor(el, 'v')} })();`);
       }
     }
   }
