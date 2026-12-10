@@ -817,6 +817,27 @@ function addTracker() {
   const el = { id: uid(), kind: 'tracker', variant: 'bar', name: 'Tracker ' + n, x: 20 + off, y: 6, w: 30, h: 6, unit: 'pct', bg: '#1b2130', borderWidth: 0, borderColor: '#000000', color: '#ffffff', fontSize: 13, padding: 0, radius: 999, text: 'Find 3 keys', trackerValue: 40, barColor: '#7db8ff', showLabel: true, startHidden: false };
   ui.elements.push(el); sel = new Set([el.id]); renderAll(); commit(); persist();
 }
+// A ready-made shopping cart for the active screen: a full-screen backdrop, a title, a list area, a
+// total, and Back / Checkout buttons, all ordinary pieces you can move and
+// restyle. The list and total are named Trackers ("Cart items", "Cart total")
+// so a script can fill them in with voltSetTracker or by name; the Back
+// button hides this screen. The cart logic itself is the script's job.
+function addCartScreen() {
+  const mk = (o) => Object.assign({ id: uid(), unit: 'pct', padding: 10, radius: 8, fontSize: 18, color: '#1b1600' }, o);
+  const pieces = [
+    mk({ kind: 'box', x: 0, y: 0, w: 100, h: 100, bg: '#F3EEE7', radius: 0, text: '' }),
+    mk({ kind: 'box', x: 27.5, y: 0, w: 45, h: 10, bg: '#5B3F32', color: '#FFF7ED', fontSize: 35, radius: 0, text: 'Your cart' }),
+    mk({ kind: 'tracker', variant: 'text', name: 'Cart items', x: 10, y: 14, w: 80, h: 52, bg: '#FFF7ED', fontSize: 22, text: 'Your cart is empty.', startHidden: false }),
+    mk({ kind: 'tracker', variant: 'text', name: 'Cart total', x: 55, y: 69, w: 35, h: 9, bg: '', fontSize: 28, text: 'Total: $0', startHidden: false }),
+    mk({ kind: 'button', x: 10, y: 82, w: 24, h: 10, bg: '#DCC7AA', fontSize: 22, text: 'Back to drinks', action: 'hideScreen', targetScreen: doc.activeScreenId, linkUrl: '', linkNewTab: false, file: '', fn: '', scriptPending: false }),
+    mk({ kind: 'button', x: 66, y: 82, w: 24, h: 10, bg: '#6B3F2A', color: '#ffffff', fontSize: 22, text: 'Checkout', action: 'script', linkUrl: '', linkNewTab: false, file: '', fn: '', scriptPending: false }),
+  ];
+  // Pieces keep their names unique: a second cart on the same game would clash.
+  const taken = new Set(doc.screens.flatMap((sc) => sc.elements.map((e) => e.name)).filter(Boolean));
+  for (const el of pieces) if (el.name && taken.has(el.name)) { toast('This game already has a piece named "' + el.name + '". Rename it first, then add the cart again.', true); return; }
+  ui.elements.push(...pieces); sel = new Set(pieces.map((e) => e.id)); renderAll(); commit(); persist();
+  toast('Cart added to this screen. Your script fills in "Cart items" and "Cart total".');
+}
 function createButtonScript(el) {
   if (!projectOpen) { toast('Open or save this game in a project folder, then click "Create script" again.', true); renderProps(); return; }
   el.scriptPending = true; renderProps();
@@ -3051,6 +3072,7 @@ const INSERT_REGISTRY = [
   { id: 'prompt', label: 'Prompt', icon: '⌨', category: 'Game', gameOnly: true, hint: 'Key + label, e.g. "E: Open"', run: () => addPrompt() },
   { id: 'dialogue', label: 'Dialogue', icon: '❝', category: 'Game', gameOnly: true, hint: 'Speech or notification', run: () => addDialogue() },
   { id: 'tracker', label: 'Tracker', icon: '▰', category: 'Game', hint: 'Progress bar or readout', run: () => addTracker() },
+  { id: 'cartscreen', label: 'Shopping cart', icon: '🛒', category: 'Layout', hint: 'Title, list, total, Back and Checkout on this screen', run: () => addCartScreen() },
 ];
 function insertCategoriesInOrder() {
   const seen = new Set(); const order = [];
