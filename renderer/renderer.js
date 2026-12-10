@@ -1463,6 +1463,11 @@ window.addEventListener('message', (ev) => {
     // bridge calls, which reuse the exact same project:list/readScript/
     // createScript channels (and the approvedProjectRoots sandbox behind
     // them) the editor's own file explorer already uses.
+    case 'aiConvertFile':
+      api.aiConvertFile(String(m.name || ''), String(m.content || ''))
+        .then((result) => reply({ type: 'aiConverted', req: m.req, ...result }))
+        .catch((err) => reply({ type: 'aiConverted', req: m.req, ok: false, error: err.message }));
+      break;
     case 'aiListProjectFiles':
       if (!state.projectRoot) { reply({ type: 'aiProjectFiles', req: m.req, ok: false, error: 'Open a project folder before asking about its files.' }); break; }
       api.projectFiles(state.projectRoot)

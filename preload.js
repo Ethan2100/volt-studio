@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('volt', {
   aiStatus: () => ipcRenderer.invoke('ai:status'),
   aiDownload: () => ipcRenderer.invoke('ai:download'),
   aiGenerate: (name, description) => ipcRenderer.invoke('ai:generate', { name, description }),
+  aiConvertFile: (name, content) => ipcRenderer.invoke('ai:convertFile', { name, content }),
   aiChat: (history, message, projectSource, assetDir) => ipcRenderer.invoke('ai:chat', { history, message, projectSource, assetDir }),
   onAiDownloadProgress: on('ai:downloadProgress'),
   searchPixabay: (query) => ipcRenderer.invoke('images:searchPixabay', { query }),

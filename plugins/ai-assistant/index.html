@@ -38,6 +38,13 @@ pre{background:#0c0f17;border:1px solid var(--line);border-radius:var(--radius-s
 .msg.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--line)}
 .msg.assistant pre{margin:8px 0 0}
 .msg .actions{margin-top:8px;display:flex;gap:8px}
+#btnAttach{flex:none;padding:5px 10px}
+#chatCard.drop{outline:2px dashed var(--accent);outline-offset:-6px}
+.conv .badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid var(--line2);margin-left:6px}
+.conv .badge.ok{border-color:#3fb67a;color:#8fe3b5}
+.conv .badge.warn{border-color:var(--danger);color:#ffb3bf}
+.conv .row{align-items:center;margin-top:8px;flex-wrap:wrap}
+.conv input[type=text]{flex:1;min-width:120px}
 .msg .actions button{padding:5px 10px;font-size:12px}
 #inputBar{flex:none;padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:8px}
 #chatInput{flex:1;resize:none}
@@ -115,6 +122,8 @@ header{display:flex;align-items:flex-start;justify-content:space-between;gap:10p
   <div id="chatLog"></div>
   <div id="inputBar">
     <textarea id="chatInput" rows="2" placeholder="Ask about Volt, or tell Arc what to build..."></textarea>
+    <button id="btnAttach" title="Attach a JavaScript, Python, Ruby, Lua, C++ or HTML file and Arc will rewrite it as a .volt file">📎</button>
+    <input type="file" id="filePick" style="display:none" accept=".js,.mjs,.cjs,.py,.rb,.lua,.html,.htm,.cpp,.cc,.c,.ino">
     <button class="primary" id="btnSend">Send</button>
   </div>
 </div>
@@ -468,6 +477,72 @@ $('btnSend').addEventListener('click', send);
 $('chatInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
+
+// "when it gets an uploaded file it rewrites it in ... volt syntax" - the file
+// is read here, converted by the app (lib/to-volt.js, no model involved), and
+// shown as a preview. Nothing is saved until the user presses Save, and an
+// existing file is only replaced after an inline "are you sure".
+async function convertAttached(file) {
+  if (!file) return;
+  if (file.size > 400000) { toast('That file is too big to convert (400 KB limit).', true); return; }
+  let text;
+  try { text = await file.text(); } catch (e) { toast("Couldn't read that file.", true); return; }
+  addUserMessage('Convert ' + file.name + ' to Volt');
+  const el = addMessageEl('assistant', '<span class="spinner"></span>Converting...');
+  const r = await ask('aiConvertFile', { name: file.name, content: text });
+  el.innerHTML = '';
+  el.classList.add('conv');
+  if (!r.ok) { el.textContent = r.error || "Couldn't convert that file."; return; }
+  const modeText = { structured: 'rewritten in Volt commands', mixed: 'part Volt commands, part raw code', raw: 'carried over as raw code', html: 'split into Volt page parts' }[r.mode] || r.mode;
+  const head = document.createElement('div');
+  head.textContent = 'Converted ' + file.name + ' (' + modeText + ').';
+  const badge = document.createElement('span');
+  badge.className = 'badge ' + (r.verified ? 'ok' : 'warn');
+  badge.textContent = r.verified ? 'compiles' : "doesn't compile yet";
+  head.appendChild(badge);
+  el.appendChild(head);
+  for (const n of (r.notes || [])) { const d = document.createElement('div'); d.className = 'muted'; d.textContent = n; el.appendChild(d); }
+  if (!r.verified && r.error) { const d = document.createElement('div'); d.className = 'muted'; d.textContent = 'Compiler said: ' + r.error; el.appendChild(d); }
+  const pre = document.createElement('pre'); pre.textContent = r.volt; el.appendChild(pre);
+  const row = document.createElement('div'); row.className = 'row';
+  const nameIn = document.createElement('input'); nameIn.type = 'text';
+  nameIn.value = file.name.replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() + '.volt';
+  const save = document.createElement('button'); save.className = 'primary'; save.textContent = 'Save to project';
+  row.appendChild(nameIn); row.appendChild(save); el.appendChild(row);
+  const status = document.createElement('div'); status.className = 'muted'; el.appendChild(status);
+  async function doSave() {
+    const target = nameIn.value.trim();
+    if (!/^[\w-]+\.volt$/i.test(target)) { status.textContent = 'Use a simple file name ending in .volt (letters, numbers, - and _).'; return; }
+    save.disabled = true;
+    const w = await ask('aiWriteProjectFile', { file: target, content: r.volt });
+    save.disabled = false;
+    status.textContent = w.ok ? (w.created ? 'Saved ' + target + ' to your project.' : 'Replaced ' + target + '.') : (w.error || "Couldn't save that.");
+    row.querySelectorAll('.sure').forEach((n) => n.remove());
+  }
+  save.addEventListener('click', async () => {
+    row.querySelectorAll('.sure').forEach((n) => n.remove());
+    const target = nameIn.value.trim();
+    const l = await ask('aiListProjectFiles');
+    if (!l.ok) { status.textContent = l.error || "Couldn't look at the project folder."; return; }
+    if ((l.files || []).includes(target)) {
+      status.textContent = target + ' is already in this project. Replace it with the converted version?';
+      const yes = document.createElement('button'); yes.className = 'sure'; yes.textContent = 'Yes, replace it';
+      const no = document.createElement('button'); no.className = 'sure'; no.textContent = 'Cancel';
+      yes.addEventListener('click', doSave);
+      no.addEventListener('click', () => { row.querySelectorAll('.sure').forEach((n) => n.remove()); status.textContent = 'Left ' + target + ' as it was.'; });
+      row.appendChild(yes); row.appendChild(no);
+      return;
+    }
+    doSave();
+  });
+  const log = $('chatLog'); log.scrollTop = log.scrollHeight;
+}
+$('btnAttach').addEventListener('click', () => $('filePick').click());
+$('filePick').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; convertAttached(f); });
+const dropZone = $('chatCard');
+['dragenter', 'dragover'].forEach((t) => dropZone.addEventListener(t, (e) => { e.preventDefault(); dropZone.classList.add('drop'); }));
+['dragleave', 'drop'].forEach((t) => dropZone.addEventListener(t, (e) => { e.preventDefault(); dropZone.classList.remove('drop'); }));
+dropZone.addEventListener('drop', (e) => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; convertAttached(f); });
 
 toHost('hello');
 </script>

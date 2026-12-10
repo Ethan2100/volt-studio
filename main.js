@@ -15,6 +15,7 @@ const pluginsLib = require('./lib/plugins.js');
 const projectFiles = require('./lib/project-files.js');
 const aiAssistant = require('./ai/assistant.js');
 const webAccess = require('./lib/web-access.js');
+const toVolt = require('./lib/to-volt.js');
 
 let SerialPort = null;
 try { ({ SerialPort } = require('serialport')); } catch (e) { console.error('serialport not available:', e.message); }
@@ -492,6 +493,18 @@ function listAiAssets(dir) {
     return [];
   }
 }
+
+// "when it gets an uploaded file it rewrites it in volt syntax" - the text of a
+// file the user attached to Arc is converted by lib/to-volt.js (a plain,
+// deterministic translator, not the model) and only COMPILED to check it. The
+// uploaded program is never executed here.
+ipcMain.handle('ai:convertFile', (e, { name, content }) => {
+  try {
+    return toVolt.convert(String(content == null ? '' : content), String(name || ''));
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
 
 ipcMain.handle('ai:chat', async (e, { history, message, projectSource, assetDir }) => {
   try {
