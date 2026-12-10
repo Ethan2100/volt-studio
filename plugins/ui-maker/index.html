@@ -186,6 +186,11 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
 .scriptbox code{color:var(--accent2)}
 #toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#1b2330;border:1px solid var(--accent2);padding:8px 16px;border-radius:var(--radius);box-shadow:var(--shadow-md);display:none;z-index:9;max-width:90%}
 #toast.err{background:#3a1d24;border-color:var(--danger)}
+#confirmBack{position:fixed;inset:0;background:rgba(5,8,14,.6);display:none;align-items:center;justify-content:center;z-index:20}
+#confirmBox{background:var(--panel);border:1px solid var(--line2);border-radius:var(--radius);box-shadow:var(--shadow-md);padding:18px 20px;width:min(420px,90vw)}
+#confirmBox h3{margin:0 0 8px;font-size:15px}
+#confirmBox p{margin:0 0 14px;color:var(--muted);white-space:pre-line;user-select:text}
+#confirmBox .row{display:flex;gap:8px;justify-content:flex-end}
 @keyframes voltUiSpinnerSpin{to{transform:rotate(360deg)}}
 .volt-ui-spinner{border-radius:50%;border-style:solid;border-top-color:transparent!important;animation:voltUiSpinnerSpin linear infinite}
 </style></head><body>
@@ -216,6 +221,7 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
       <div class="toolGroup">
         <button id="btnCopy" title="Copy plain JavaScript that builds this UI - paste it into a &lt;script&gt; tag on any HTML page">Copy code</button>
         <button id="btnCopyHtml" class="webOnly" title="Save this UI as a complete .html page in your project folder and open it in your browser (Chrome, Edge...). Shift-click to copy the page to the clipboard instead">Save &amp; open .html</button>
+        <button id="btnUpdateFromScript" title="Read the layout saved inside the UI Maker block of your script and load it into this editor">Update from script</button>
         <button id="btnInsert" class="primary" title="Paste the generated Volt code at your cursor in the editor">Insert into game</button>
       </div>
     </div>
@@ -227,6 +233,7 @@ aside h3{margin:0;padding:8px 12px;font-size:10.5px;letter-spacing:.08em;text-tr
   </div>
 </div>
 <div id="toast"></div>
+<div id="confirmBack" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><div id="confirmBox"><h3 id="confirmTitle"></h3><p id="confirmText"></p><div class="row"><button id="confirmNo">Cancel</button><button id="confirmYes" class="danger"></button></div></div></div>
 <script>
 (() => {
 'use strict';
@@ -388,6 +395,7 @@ window.addEventListener('message', (e) => {
   if (m.type === 'gameDataUpdated' && m.data && m.data.uiMaker) hydrate({ data: m.data });
   if (m.type === 'pageSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'assetSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
+  if (m.type === 'scriptText' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'assetRead' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'scriptOpened' && host.waiting.has('script:' + m.objectId)) { const cb = host.waiting.get('script:' + m.objectId); host.waiting.delete('script:' + m.objectId); cb(m); }
   if (m.type === 'scriptOpenFailed') toast(m.message || 'Could not create the script file.', true);
@@ -2931,7 +2939,35 @@ function toPlainJs(lines) {
     return line;
   });
 }
-function genCode() { const lines = genVoltLines(); return lines.length ? lines.join('\n') + '\n' : ''; }
+// The Volt block also carries the editor's own layout (every screen and
+// piece) as one base64 comment line, so the script can be sent to someone and
+// loaded back into UI Maker later with "Update from script". It sits inside
+// the start/end markers, so it is replaced together with the rest of the
+// block each time "Insert into game" runs, and is never put into the plain
+// JavaScript / HTML exports.
+const DOC_MARK = '// ui-maker-doc:v1:';
+function docSnapshot() {
+  return {
+    activeScreenId: doc.activeScreenId,
+    screens: doc.screens.map((sc) => ({ id: sc.id, name: sc.name, canvasW: sc.canvasW, canvasH: sc.canvasH, visibleAtStart: !!sc.visibleAtStart, transition: sc.transition || '', bg: sc.bg || '', bgFit: sc.bgFit || 'cover', src: sc.src || '', elements: sc.elements.map(stripRuntime) })),
+    presets: doc.presets.map((pr) => ({ id: pr.id, name: pr.name, el: stripRuntime(pr.el) })),
+    target: doc.target, pageTitle: doc.pageTitle || '', pageDescription: doc.pageDescription || '', pageFile: doc.pageFile || '',
+  };
+}
+function encodeDoc() { return DOC_MARK + btoa(unescape(encodeURIComponent(JSON.stringify(docSnapshot())))); }
+function decodeDocFromScript(text) {
+  const i = String(text || '').indexOf(DOC_MARK); if (i === -1) return null;
+  const end = text.indexOf('\n', i);
+  const b64 = text.slice(i + DOC_MARK.length, end === -1 ? undefined : end).trim();
+  try {
+    const saved = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    return saved && Array.isArray(saved.screens) && saved.screens.length ? saved : null;
+  } catch (e) { return null; }
+}
+function genCode() {
+  const lines = genVoltLines(); if (!lines.length) return '';
+  return [lines[0], encodeDoc(), ...lines.slice(1)].join('\n') + '\n';
+}
 // A whole standalone page around the plain-JS output, for Website mode's
 // "Copy HTML page". Imported media keep their project-relative paths
 // (Assets/...), so save the page in the project folder for them to load.
@@ -3055,6 +3091,36 @@ $('#insertSearch').addEventListener('input', (e) => renderInsertList(e.target.va
 $('#insertSearch').addEventListener('click', (e) => e.stopPropagation());
 document.addEventListener('click', (e) => { if (!$('#insertWrap').contains(e.target)) closeInsertPanel(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeInsertPanel(); });
+// "Are you sure?" popup. Resolves true only on the confirm button; Cancel,
+// Escape and a click on the dim background all resolve false.
+function confirmDialog(title, message, yesLabel) {
+  return new Promise((resolve) => {
+    const back = $('#confirmBack'), yes = $('#confirmYes'), no = $('#confirmNo');
+    $('#confirmTitle').textContent = title; $('#confirmText').textContent = message; yes.textContent = yesLabel || 'Yes, do it';
+    back.style.display = 'flex'; no.focus();
+    const done = (v) => { back.style.display = 'none'; yes.onclick = no.onclick = back.onclick = null; document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    document.addEventListener('keydown', onKey, true);
+    yes.onclick = () => done(true); no.onclick = () => done(false);
+    back.onclick = (e) => { if (e.target === back) done(false); };
+  });
+}
+$('#btnUpdateFromScript').onclick = async () => {
+  if (!hostReady || !projectOpen) { toast('Open this game in a project folder first.', true); return; }
+  const req = host.req++;
+  const res = await new Promise((resolve) => { host.waiting.set(req, resolve); toHost('getScript', { req }); setTimeout(() => { if (host.waiting.has(req)) { host.waiting.delete(req); resolve(null); } }, 8000); });
+  if (!res || res.text == null) { toast('Could not read your script.', true); return; }
+  const saved = decodeDocFromScript(res.text);
+  if (!saved) { toast('No UI Maker layout found in your script. Press "Insert into game" once to add it, then it can be loaded back later.', true); return; }
+  const count = (screens) => screens.reduce((n, sc) => n + (sc.elements || []).length, 0);
+  const ok = await confirmDialog('Replace the editor with your script\'s layout?',
+    `Your script holds ${saved.screens.length} screen(s) and ${count(saved.screens)} piece(s).\nThe editor currently has ${doc.screens.length} screen(s) and ${count(doc.screens)} piece(s).\n\nEverything in the editor right now will be replaced. Your script file itself is not changed.`,
+    'Yes, replace it');
+  if (!ok) return;
+  hydrate({ data: { uiMaker: saved } });
+  persist();
+  toast('Editor updated from your script.');
+};
 $('#btnInsert').onclick = () => {
   const code = genCode(); if (!code) { toast('Add a piece to this screen first.', true); return; }
   toHost('insert', { code });

@@ -1535,6 +1535,13 @@ window.addEventListener('message', (ev) => {
         .then((result) => reply({ type: 'assetSaved', req: m.req, ...result }))
         .catch((err) => reply({ type: 'assetSaved', req: m.req, ok: false, error: err.message }));
       break;
+    case 'getScript': {
+      // UI Maker's "Update from script": hand back the main game file's text
+      // (the entry document - same file "Insert into game" writes to).
+      const d = (state.entryDoc && state.entryDoc.cm) || editor.getDoc();
+      reply({ type: 'scriptText', req: m.req, text: d.getValue() });
+      break;
+    }
     case 'readAsset':
       if (!state.projectRoot) { reply({ type: 'assetRead', req: m.req, ok: false, error: 'Open a project folder first.' }); break; }
       Promise.resolve().then(() => api.readProjectAsset(state.projectRoot, String(m.file || '')))
