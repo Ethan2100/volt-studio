@@ -388,6 +388,7 @@ window.addEventListener('message', (e) => {
   if (m.type === 'gameDataUpdated' && m.data && m.data.uiMaker) hydrate({ data: m.data });
   if (m.type === 'pageSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'assetSaved' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
+  if (m.type === 'assetRead' && host.waiting.has(m.req)) { const cb = host.waiting.get(m.req); host.waiting.delete(m.req); cb(m); }
   if (m.type === 'scriptOpened' && host.waiting.has('script:' + m.objectId)) { const cb = host.waiting.get('script:' + m.objectId); host.waiting.delete('script:' + m.objectId); cb(m); }
   if (m.type === 'scriptOpenFailed') toast(m.message || 'Could not create the script file.', true);
 });
@@ -3126,12 +3127,42 @@ function replaceScreenBg() {
     saveAssetFile(ui, buf, file.name);
   });
 }
+// Makes an exported page self-contained: every Assets/... file it refers to
+// (pictures, videos, fonts-as-files) is read from the project folder and
+// written into the page itself as a data: URL, so the .html works when it's
+// sent on its own - the recipient doesn't need a matching Assets folder.
+// Pictures still only held as an unsaved preview (blob: URLs) can't be read
+// from disk, so those are reported instead of silently breaking.
+async function embedProjectAssets(page) {
+  const paths = [...new Set(page.match(/Assets\/[^"'`\s)<>]+/g) || [])];
+  const missing = [];
+  let out = page;
+  for (const file of paths) {
+    const req = host.req++;
+    const res = await new Promise((resolve) => {
+      host.waiting.set(req, resolve);
+      toHost('readAsset', { req, file });
+      setTimeout(() => { if (host.waiting.has(req)) { host.waiting.delete(req); resolve({ ok: false, error: 'timed out' }); } }, 20000);
+    });
+    if (res && res.ok && res.data) out = out.split(file).join(res.data);
+    else missing.push(`${file} (${(res && res.error) || 'not found'})`);
+  }
+  const unsaved = (out.match(/blob:[^"'`\s)]+/g) || []).length;
+  return { page: out, missing, unsaved };
+}
 $('#btnCopyHtml').onclick = async (ev) => {
-  const page = genHtmlPage(); if (!page) { toast('Add a piece to this screen first.', true); return; }
+  const raw = genHtmlPage(); if (!raw) { toast('Add a piece to this screen first.', true); return; }
   const copy = async (why) => {
-    try { await navigator.clipboard.writeText(page); toast((why ? why + ' ' : '') + 'Full HTML page copied - save it as a .html file in your project folder (so Assets/... files load) and open it in a browser.'); }
+    try { await navigator.clipboard.writeText(page); toast((why ? why + ' ' : '') + 'Full HTML page copied - save it as a .html file and open it in a browser.'); }
     catch (e) { toast('Could not copy automatically.', true); }
   };
+  let page = raw;
+  if (hostReady && projectOpen) {
+    const emb = await embedProjectAssets(raw);
+    page = emb.page;
+    if (emb.missing.length) toast('Some project files could not be included: ' + emb.missing.join(', '), true);
+    if (emb.unsaved) toast(emb.unsaved + ' picture(s) are still unsaved previews - save them into the project first so they are included.', true);
+  }
   if (ev && ev.shiftKey) { copy(); return; }
   if (!hostReady || !projectOpen) { copy('No project folder is open, so nothing was saved.'); return; }
   const req = host.req++;
