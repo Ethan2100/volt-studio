@@ -1192,6 +1192,7 @@ function parse(tokens) {
         return { kind: 'List', items, line: t.line };
       }
       default:
+        if (t.value === 'pressed') throw new VoltError(`'pressed' only works in 'when button pressed { }'. To check a keyboard key use held("space"), or write 'when key "space" pressed { }'`, t.line);
         throw new VoltError(`Expected a value but found ${describe(t)}`, t.line);
     }
   }

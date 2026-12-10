@@ -28,12 +28,14 @@ const JS = {
   'funcs.js': ['structured', 'function square(x) {\n  return x * x;\n}\nconst a = square(7);\nconsole.log("a=" + a);\nconsole.log(a > 40 && a < 60);\n'],
   'mixed.js': ['mixed', 'const items = [3, 1, 2];\nlet total = 0;\nitems.forEach((v) => {\n  total += v;\n});\nconsole.log("total " + total);\nclass Dog {\n  speak() { return "woof"; }\n}\nconsole.log(new Dog().speak());\nconsole.log(7 / 2);\n'],
   'rawonly.js': ['raw', 'const m = new Map();\nm.set("a", 1);\nfor (const [k, v] of m) {\n  console.log(`${k}=${v}`);\n}\n'],
+  'loops.js': ['mixed', 'let l = [];\nfor (let i = 0; i < 4; i++) {\n  l.push(i * 2);\n}\nfor (const v of l) {\n  console.log(v);\n}\nconsole.log(l.length);\nl[1] = 99;\nl[2] += 1;\nconsole.log(l[1] + l[2]);\nfor (let j = 0; j < 0; j++) {\n  console.log("never");\n}\n'],
   'quotes.js': ['structured', "let s = 'it\"s';\nconsole.log(s + ' ok');\n"],
 };
 const PY = {
   'count.py': ['structured', 'n = 0\nwhile n < 3:\n    n += 1\n    print("n is " + str(n)) if False else print(n)\n'],
   'fizz.py': ['structured', 'i = 1\nwhile i <= 15:\n    if i % 15 == 0:\n        print("FizzBuzz")\n    elif i % 3 == 0:\n        print("Fizz")\n    elif i % 5 == 0:\n        print("Buzz")\n    else:\n        print(i)\n    i += 1\n'],
   'func.py': ['structured', 'def square(x):\n    return x * x\n\na = square(7)\nprint(a)\nif a > 40 and a < 60:\n    print("mid")\nelse:\n    print("other")\n'],
+  'loops.py': ['structured', 'l = []\nfor i in range(4):\n    l.append(i * 2)\nfor v in l:\n    print(v)\nprint(len(l))\nl[1] = 99\nprint(str(len(l)) + " items")\nprint(int("7") + 1)\n'],
   'raw.py': ['raw', 'import math\nfor i in range(3):\n    print(math.sqrt(i * i))\nprint(f"done {3 + 4}")\n'],
 };
 

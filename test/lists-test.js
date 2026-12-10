@@ -132,4 +132,12 @@ for (const src of [
   if (!ok) failed++;
   console.log(`${ok ? 'pass' : 'FAIL'}  raw runs keep relative indentation`);
 }
+// Using 'pressed(...)' like a function (a keyboard check) explains held() instead of a vague error.
+{
+  let msg = '';
+  try { volt.compile('#html\nlet a = 0\nif pressed("space") { a = 1 }\n'); } catch (e) { msg = e.message; }
+  const ok = /held\("space"\)/.test(msg);
+  if (!ok) failed++;
+  console.log(`${ok ? 'pass' : 'FAIL'}  'pressed' misuse points to held()`);
+}
 process.exitCode = failed ? 1 : 0;
