@@ -124,4 +124,12 @@ for (const src of [
 ]) {
   try { volt.compile(src); console.log('pass  bracket/go form compiles: ' + src.split('\n')[1].slice(0, 50)); } catch (e) { failed++; console.log('FAIL  ' + e.message + '  in: ' + src.split('\n')[1]); }
 }
+// Several raw '#' lines in a row keep their indentation relative to each other
+// (Python needs it); a single raw line still comes out flush with its block.
+{
+  const out = volt.compile('#python\n# if True:\n#     print(1)\n# print(2)\n').code;
+  const ok = out.includes('if True:\n    print(1)\nprint(2)');
+  if (!ok) failed++;
+  console.log(`${ok ? 'pass' : 'FAIL'}  raw runs keep relative indentation`);
+}
 process.exitCode = failed ? 1 : 0;

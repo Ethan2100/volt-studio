@@ -126,6 +126,11 @@ function lex(src) {
         add('rawtop', text.trim());          // a C++ directive like #include
       } else {
         add('raw', text.slice(1).trim());
+        // How far this line is indented past the single space after '#'. Several raw
+        // lines in a row keep their indentation relative to each other (Python and
+        // Ruby need that: '# if x:' then '#     print(1)'); a lone line or a run
+        // that is all at one level comes out unindented, exactly as before.
+        tokens[tokens.length - 1].rel = text.slice(1).replace(/^ /, '').match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
       }
       continue;
     }
@@ -255,11 +260,25 @@ function parse(tokens) {
     throw new VoltError(`Expected ${what} but found ${describe(t)}`, t.line);
   }
 
+  // Raw lines on consecutive source lines form one run; the run's least-indented
+  // line sets the margin and every other line keeps its extra indentation (pad).
+  function normalizeRawRuns(body) {
+    for (let i = 0; i < body.length; i++) {
+      if (body[i].kind !== 'Raw') continue;
+      let j = i;
+      while (j + 1 < body.length && body[j + 1].kind === 'Raw' && body[j + 1].line === body[j].line + 1) j++;
+      const min = Math.min(...body.slice(i, j + 1).map((r) => r.rel));
+      for (let k = i; k <= j; k++) body[k].pad = body[k].rel - min;
+      i = j;
+    }
+    return body;
+  }
+
   // program := statement*
   function program() {
     const body = [];
     while (!check('eof')) body.push(statement(true));
-    return body;
+    return normalizeRawRuns(body);
   }
 
   // block := '{' statement* '}'
@@ -271,7 +290,7 @@ function parse(tokens) {
       body.push(statement(false));
     }
     expect('}', "'}'");
-    return body;
+    return normalizeRawRuns(body);
   }
 
   // 'box (k % 5) * 48, 0, 46, 10 color "#fff"' starts with a bracket that is the
@@ -674,7 +693,7 @@ function parse(tokens) {
       // # raw code line
       case 'raw':
         next();
-        return { kind: 'Raw', code: t.value, line };
+        return { kind: 'Raw', code: t.value, line, rel: t.rel || 0 };
 
       // ## raw code for the top of the file, or #include
       case 'rawtop':
@@ -4097,7 +4116,7 @@ function generate(ast, target = 'cpp', options = {}) {
       case 'Raw':
         // Volt doesn't check raw code - the language's own compiler or interpreter will
         if (s.code.includes('Serial.')) usesSerial = true;
-        return [`${p}${s.code}`];
+        return [`${p}${' '.repeat(s.pad || 0)}${s.code}`];
 
       case 'Pin':
       case 'RawTop':
